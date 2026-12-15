@@ -1,6 +1,6 @@
 # Architecture & Subsystem Invariants (`Kioku-BetterSearch`)
 
-Deep technical reference for `tashhhhhh/Kioku-BetterSearch`. Loaded on demand via `AGENTS.md`.
+Deep technical reference for `tash-agentic/Kioku-BetterSearch`. Loaded on demand via `AGENTS.md`.
 
 ## 1. Repository Boundaries
 - Document domain-specific architectural constraints, invariants, and subsystem file maps here instead of bloating `AGENTS.md` beyond `150` lines.
