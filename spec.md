@@ -126,13 +126,15 @@ Make `tash-agentic/Kioku-BetterSearch` work smoothly on **Kioku for iPhone (iOS,
 
 ### PR 2 (`feat/kioku-filter-layout`) — Mobile Layout Polish & List Responsiveness in `FilterDialog`
 - **Scope (`src/filter_dialog.py`, `src/highlight_delegate.py`, `tests/test_mobile_filter.py`):**
+  - This checkpoint also updates `spec.md` to reflect the landed PR 1 code and the plan audit findings.
   - In mobile mode only (Desktop layout and geometry untouched):
-    - Replace the single cramped `QHBoxLayout` (`src/filter_dialog.py:231-241`) with a compact two-row bottom control area:
+    - Replace the single cramped `QHBoxLayout` (`src/filter_dialog.py:266-275`) with a compact two-row bottom control area:
       - Row 1: short, non-clipping toggle labels (`Auto-search`, `Negate (-)`, and optional `Add *`).
       - Row 2: generous touch-friendly `Cancel` and `OK` buttons (minimum height ~40px; `OK (only current Text)` compact/optional when `show_star` is active).
     - Collapse verbose top `infotext` (especially `details_about_searching_fields` in `src/helpers.py:94-239` used by `field:` and `ffn:`) behind a compact `? Help` toggle button on mobile so the input line and option list stay visible above the iOS keyboard.
-    - Apply touch-friendly list row minimum height + horizontal-only padding (`min-height: 36px; padding: 0 10px;`) via `QListWidget` stylesheet (so touch targets work with or without `HighlightDelegate`, `src/filter_dialog.py:172-174`), and align vertical centering in `HighlightDelegate.paint` (`src/highlight_delegate.py:61-65`) relative to `textRect.height()` so mobile row text is never pushed downward or clipped.
-    - Batch `update_listwidget()` with exception-safe `setUpdatesEnabled(False/True)` in `try/finally`, and enable `self.list_widget.setUniformItemSizes(True)` **only** when all items are single-line (`not any("\n" in str(k) for k in self.keys)`) and **after** delegate/stylesheet sizing is configured, so multi-line search history entries (`src/ui_browser.py:76`, `src/dialog__multi_line.py:239`) are never clipped.
+    - Include optional bottom search instructions in the same scrollable disclosure. Keep the over-limit warning compact and wrapping, and verify it with more keys than the display limit.
+    - Apply touch-friendly list row minimum height + horizontal-only padding (`min-height: 36px; padding: 0 10px;`) via `QListWidget` stylesheet (so touch targets work with or without `HighlightDelegate`, `src/filter_dialog.py:207-209`), and align vertical centering in `HighlightDelegate.paint` (`src/highlight_delegate.py:61-65`) relative to `textRect.height()` so mobile row text is never pushed downward or clipped. Size and center multiline highlighted rows using the full document height, including every line.
+    - Batch `update_listwidget()` with exception-safe `setUpdatesEnabled(False/True)` in `try/finally`, and enable `self.list_widget.setUniformItemSizes(True)` **only** when all items are single-line (`not any("\n" in str(k) for k in self.keys)`) and **after** delegate/stylesheet sizing is configured, so multi-line search history entries (`src/ui_browser.py:76`, `src/dialog__multi_line.py:239`) are never clipped. Add headless regression cases for row sizing selection and update restoration after exceptions.
 
 ---
 
@@ -160,7 +162,7 @@ Make `tash-agentic/Kioku-BetterSearch` work smoothly on **Kioku for iPhone (iOS,
 ## Files in Scope
 
 - **PR 1:** `spec.md`, `docs/kioku_bettersearch_mobile_compatibility_proposal.md`, `src/__init__.py`, `src/platform_utils.py`, `src/filter_logic.py`, `src/filter_dialog.py`, `src/ui_browser_modify_searchEdit.py`, `src/ui_filtered_decks_dialog.py`, `src/onTextChange.py`, `src/config.json`, `src/config.schema.json`, `src/config.py`, `src/config_update.py`, `tests/test_mobile_filter.py`
-- **PR 2:** `src/filter_dialog.py`, `src/highlight_delegate.py`, `tests/test_mobile_filter.py`
+- **PR 2:** `spec.md`, `src/filter_dialog.py`, `src/highlight_delegate.py`, `tests/test_mobile_filter.py`
 - **PR 3:** `src/dialog__multi_line.py`, `src/dialog__date.py`, `src/ui_browser.py`, `src/button_helper.py`, `src/onTextChange.py`, `src/filter_logic.py`, `src/ui_browser_ComboReplacer.py`, `tests/test_mobile_filter.py`
 
 ---

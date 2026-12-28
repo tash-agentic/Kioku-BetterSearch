@@ -28,15 +28,30 @@ from aqt.qt import (
 
 
 class HighlightDelegate(QStyledItemDelegate):
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, mobile=False):
         super(HighlightDelegate, self).__init__(parent)
         self.doc = QTextDocument(self)
         self._filters = []
+        self.mobile = mobile
+        if mobile:
+            self.doc.setDocumentMargin(0)
+
+    def sizeHint(self, option, index):
+        size = super().sizeHint(option, index)
+        if self.mobile:
+            text = index.data()
+            if text and "\n" in text:
+                self.doc.setDefaultFont(option.font)
+                self.doc.setPlainText(text)
+                size.setHeight(max(size.height(), int(self.doc.size().height()) + 1))
+        return size
 
     def paint(self, painter, option, index):
         painter.save()
         options = QStyleOptionViewItem(option)
         self.initStyleOption(options, index)
+        if self.mobile:
+            self.doc.setDefaultFont(options.font)
         self.doc.setPlainText(options.text)
         self.apply_highlight()
         options.text = ""
@@ -59,9 +74,10 @@ class HighlightDelegate(QStyledItemDelegate):
         if index.column() != 0:
             textRect.adjust(5, 0, 0, 0)
 
-        the_constant = 4
-        margin = (option.rect.height() - options.fontMetrics.height()) // 2
-        margin = margin - the_constant
+        if self.mobile:
+            margin = max(0, int((textRect.height() - self.doc.size().height()) / 2))
+        else:
+            margin = (option.rect.height() - options.fontMetrics.height()) // 2 - 4
         textRect.setTop(textRect.top() + margin)
 
         painter.translate(textRect.topLeft())
