@@ -139,17 +139,18 @@ Make `tash-agentic/Kioku-BetterSearch` work smoothly on **Kioku for iPhone (iOS,
 ---
 
 ### PR 3 (`feat/kioku-secondary-dialogs`) — Secondary Dialogs (`SearchBox` & `DatesDialog`) + Targeted Upstream Bug Fixes
-- **Scope (`src/dialog__multi_line.py`, `src/dialog__date.py`, `src/ui_browser.py`, `src/button_helper.py`, `src/onTextChange.py`, `src/filter_logic.py`, `src/ui_browser_ComboReplacer.py`, `tests/test_mobile_filter.py`):**
+- **Scope (`spec.md`, `src/dialog__multi_line.py`, `src/dialog__date.py`, `src/ui_browser.py`, `src/button_helper.py`, `src/onTextChange.py`, `src/filter_logic.py`, `src/ui_browser_ComboReplacer.py`, `tests/test_mobile_filter.py`):**
+  - **Checkpoint after PR 2** — The caller matrix above uses original line numbers. PR 1 now yields `_DateRequest` from `_search_steps`. Keep the Desktop driver synchronous and replace only the mobile dispatch at `src/onTextChange.py:757-759`. Reuse the guard and signal helpers in that module. Use the active SearchBox as the parent for its mobile child sheets so they do not overwrite the Browser’s reference to the SearchBox. Cover cancellation, the five date routes, delayed focus and writeback with headless stand-ins.
   - **Mobile sizing & non-blocking `DatesDialog` + `SearchBox`:**
     - Skip hardcoded `800×350` / `800×650` and `restoreGeom`/`saveGeom` in mobile mode for `SearchBox` (`src/dialog__multi_line.py:81-82,263,269`) and `DatesDialog` (`src/dialog__date.py:122-123,190,202`).
-    - Adapt narrow-screen ergonomics for `SearchBox` button rows and `DatesDialog` side-by-side calendars (stacked or scrollable on mobile).
+    - Adapt narrow-screen ergonomics for `SearchBox` button rows and `DatesDialog` side-by-side calendars (stacked or scrollable on mobile). Account for the Designer minimum widths, long labels, and the rescheduled date button. Keep calendar and day-counter changes synchronized by accepting the integer emitted by `valueChanged` separately from the captured calendar widget. Verify the resulting date insertion and cursor position, including a minus prefix.
     - Add a mobile async helper `open_date_range_dialog_async(...)` in `src/dialog__date.py:41-62` (using `d.open()` + `finished` callback + strong ref, keeping Desktop sync `get_date_range_string` intact).
     - Upgrade `open_search_edit_dialog_async`'s date-trigger branch (`src/onTextChange.py:338-362,498-518`) from PR 1's sync `get_date_range` fallback to `open_date_range_dialog_async(...)` (holding `PendingTriggerGuard` + strong ref until `finished`), covering typed `dadded:`..`dresched:` and all 5 `SearchBox` date buttons (`src/dialog__multi_line.py:194-214`).
     - Update `open_multiline_searchwindow` (`src/ui_browser.py:60-70`) and `SearchBox.accept` (`src/dialog__multi_line.py:268-280`) so mobile mode (not solely `isMac`) uses `open()` with a strong reference on `browser`, writes back to `le.setText(...)` with exception-safe signal blocking on `searchEdit` & `le`, and runs `onSearchActivated()`.
     - Update `search_history_helper` (`src/ui_browser.py:72-94`), `date_range_dialog_helper` (`src/ui_browser.py:39-58`), and `SearchBox.on_history` (`src/dialog__multi_line.py:239-256`) to use non-blocking mobile `open()`, strong references, and exception-safe signal-blocked write-backs.
     - Update `src/button_helper.py:5-66` and `src/dialog__multi_line.py:216-224` (`SearchBox.onButton`, `text_change_helper`): on mobile, defer `SearchBox.text_change_helper` (`pte.textChanged`) via `QTimer.singleShot(0, ...)` + `PendingTriggerGuard`, wrap async `on_complete` write-back (`pte.setPlainText` + cursor restore) in exception-safe `pte.blockSignals` + `RuntimeError` guard (in case `SearchBox` closed early), return whether an async dialog opened, and defer `pte.setFocus()` + `SearchBox.raise_()` into `on_complete`—skipping synchronous `pte.setFocus()` (`src/button_helper.py:14`) and `self.raise_()` (`src/dialog__multi_line.py:220`) whenever an async dialog is open.
   - **Targeted pre-existing upstream bug fixes with regression unit tests:**
-    - `src/onTextChange.py:495`: fix `if minus_precedes_search_operator` (function truthiness bug) → `if prefixed_with_minus`.
+    - `src/onTextChange.py:338` (originally 495): fix `if minus_precedes_search_operator` (function truthiness bug) → `if prefixed_with_minus`.
     - `src/filter_logic.py` (originally `src/filter_dialog.py:422-428`, fixing both inverted `not` on `:427` and unanchored fallthrough): replace `else: # not in` branch with:
       - `if atstart and atend:` break if `i.startswith(term) and i.endswith(term)`
       - `elif atstart:` break if `i.startswith(term)`
@@ -163,7 +164,7 @@ Make `tash-agentic/Kioku-BetterSearch` work smoothly on **Kioku for iPhone (iOS,
 
 - **PR 1:** `spec.md`, `docs/kioku_bettersearch_mobile_compatibility_proposal.md`, `src/__init__.py`, `src/platform_utils.py`, `src/filter_logic.py`, `src/filter_dialog.py`, `src/ui_browser_modify_searchEdit.py`, `src/ui_filtered_decks_dialog.py`, `src/onTextChange.py`, `src/config.json`, `src/config.schema.json`, `src/config.py`, `src/config_update.py`, `tests/test_mobile_filter.py`
 - **PR 2:** `spec.md`, `src/filter_dialog.py`, `src/highlight_delegate.py`, `tests/test_mobile_filter.py`
-- **PR 3:** `src/dialog__multi_line.py`, `src/dialog__date.py`, `src/ui_browser.py`, `src/button_helper.py`, `src/onTextChange.py`, `src/filter_logic.py`, `src/ui_browser_ComboReplacer.py`, `tests/test_mobile_filter.py`
+- **PR 3:** `spec.md`, `src/dialog__multi_line.py`, `src/dialog__date.py`, `src/ui_browser.py`, `src/button_helper.py`, `src/onTextChange.py`, `src/filter_logic.py`, `src/ui_browser_ComboReplacer.py`, `tests/test_mobile_filter.py`
 
 ---
 

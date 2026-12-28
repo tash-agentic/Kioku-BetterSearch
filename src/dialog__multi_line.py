@@ -6,6 +6,9 @@ import aqt
 from aqt.qt import (
     QDialog,
     QFont,
+    QGridLayout,
+    QScrollArea,
+    QWidget,
     QKeySequence,
     QTextCursor,
     Qt,
@@ -34,6 +37,8 @@ if qtmajor == 5:
 else:
     from .forms6 import search_box  # type: ignore  # noqa
 from .filter_dialog import FilterDialog
+from .onTextChange import blocked_signals, open_child_dialog, release_input, restore_input
+from .platform_utils import is_mobile_mode
 from .hint import (
     browser_searchEdit_hint_shown,
 )
@@ -65,6 +70,7 @@ class SearchBox(QDialog):
         self.form = search_box.Ui_Dialog()
         self.form.setupUi(self)
         self.help_dialog = None
+        self.is_mobile = is_mobile_mode()
         self.setupUI()
         self.config_pte()
         self.settext()
@@ -78,8 +84,9 @@ class SearchBox(QDialog):
 
     def setupUI(self):
         self.setWindowTitle("Anki: Search Term Multiline Window")
-        self.resize(800, 350)
-        restoreGeom(self, searchbox_geom_name)
+        if not self.is_mobile:
+            self.resize(800, 350)
+            restoreGeom(self, searchbox_geom_name)
         self.form.pb_accepted.clicked.connect(self.accept)
         self.form.pb_accepted.setShortcut("Ctrl+Return")
         self.form.pb_accepted.setToolTip("Ctrl+Return")
@@ -135,6 +142,8 @@ class SearchBox(QDialog):
             self.form.pb_date_rated.setVisible(False)
             self.form.pb_date_introduced.setVisible(False)
             self.form.pb_date_edited.setVisible(False)
+            if self.is_mobile:
+                self.form.pb_date_resched.hide()
 
         label1 = "add filter from a nested menu. This is similar to the button from the top left of the browser:"
         label2 = "open dialog to select filter to limit by:"
@@ -164,7 +173,44 @@ class SearchBox(QDialog):
             self.form.pb_date_introduced.setToolTip(st)
         st = gc(["custom search operators for custom filter dialogs", "date range dialog for resched: string"])
         if st:
-            self.form.pb_date_introduced.setToolTip(st)
+            self.form.pb_date_resched.setToolTip(st)
+        if self.is_mobile:
+            self._mobile_layout(option_two_shown)
+
+    def _mobile_layout(self, show_buttons):
+        form = self.form
+        form.pb_help_short.setText("Cheat sheet")
+        form.pb_help_long.setText("Manual")
+        form.pb_history.setText("History")
+        for button in (form.pb_history, form.pb_accepted, form.pb_rejected):
+            button.setMinimumWidth(0)
+            button.setMinimumHeight(40)
+        form.ql_button_bar.hide()
+        if show_buttons:
+            # Reuse the Designer buttons and connections in a bounded, scrollable grid.
+            bar = QWidget()
+            grid = QGridLayout(bar)
+            grid.setContentsMargins(0, 0, 0, 0)
+            grid.setSpacing(4)
+            buttons = (
+                (form.pb_nc, "Note/card"), (form.pb_nf, "Note/field"),
+                (form.pb_deck, "Deck"), (form.pb_tag, "Tag"),
+                (form.pb_card_props, "Property"), (form.pb_card_state, "State"),
+                (form.pb_date_added, "Added"), (form.pb_date_rated, "Rated"),
+                (form.pb_date_edited, "Edited"), (form.pb_date_introduced, "Introduced"),
+                (form.pb_date_resched, "Resched."),
+            )
+            for i, (button, label) in enumerate(buttons):
+                form.horizontalLayout_3.removeWidget(button)
+                button.setMinimumSize(0, 40)
+                button.setText(label)
+                grid.addWidget(button, i // 2, i % 2)
+            scroll = QScrollArea(self)
+            scroll.setWidgetResizable(True)
+            scroll.setWidget(bar)
+            scroll.setMaximumHeight(132)
+            form.verticalLayout.insertWidget(form.verticalLayout.indexOf(form.pte), scroll)
+        self.adjustSize()
 
     def config_pte(self):
         # self.form.pte.setTabStopDistance(20)
@@ -216,11 +262,12 @@ class SearchBox(QDialog):
     def onButton(self, arg, remove_on_cancel=True):
         # this will ultimately insert the arg into the QPlainTextEdit
         # which will trigger onSearchEditTextChange
-        button_helper(self.form.pte, self.browser, self.mw, self.col, arg, remove_on_cancel)
-        self.raise_()
+        owner = self if self.is_mobile else self.browser
+        if not button_helper(self.form.pte, owner, self.mw, self.col, arg, remove_on_cancel):
+            self.raise_()
 
     def text_change_helper(self):
-        text_change_helper(self.form.pte, self.browser, self.mw, self.col)
+        text_change_helper(self.form.pte, self if self.is_mobile else self.browser, self.mw, self.col)
 
     def help_short(self):
         if self.help_dialog:
@@ -238,7 +285,7 @@ class SearchBox(QDialog):
         hist_list = self.mw.pm.profile["searchHistory"]
         processed_list = [split_to_multiline(e) for e in hist_list]
         d = FilterDialog(
-            parent=self.parent,
+            parent=self if self.is_mobile else self.parent,
             parent_is_browser=True,
             values_as_list_or_dict=processed_list,
             windowtitle="Filter Anki Browser Search History",
@@ -250,6 +297,18 @@ class SearchBox(QDialog):
             check_prepend_minus_button=False,
             multi_selection_enabled=False,
         )
+        if self.is_mobile:
+            pte = self.form.pte
+
+            def finished(code):
+                if code:
+                    with blocked_signals(pte):
+                        pte.setPlainText(split_to_multiline(d.sel_keys_list[0]))
+                        pte.moveCursor(QTextCursor.MoveOperation.End)
+                restore_input(self, pte)
+
+            release_input(pte)
+            return open_child_dialog(self, d, finished)
         if d.exec():
             new = split_to_multiline(d.sel_keys_list[0])
             self.form.pte.setPlainText(new)
@@ -260,18 +319,20 @@ class SearchBox(QDialog):
         return text.replace("\n", " ").replace("\t", " ")
 
     def reject(self):
-        saveGeom(self, searchbox_geom_name)
+        if not self.is_mobile:
+            saveGeom(self, searchbox_geom_name)
         if self.help_dialog:
             self.help_dialog.reject()
         QDialog.reject(self)
 
     def accept(self):
-        saveGeom(self, searchbox_geom_name)
+        if not self.is_mobile:
+            saveGeom(self, searchbox_geom_name)
         if self.help_dialog:
             self.help_dialog.reject()
         self.newsearch = self.process_text()
 
-        if isMac:
+        if isMac and not self.is_mobile:
             le = self.browser.form.searchEdit.lineEdit()
             le.setText(self.newsearch)
             le.setFocus()

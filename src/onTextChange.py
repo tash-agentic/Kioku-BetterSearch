@@ -21,7 +21,7 @@ if in_full_anki_with_gui:
 else:
     from .config_substitute import gc
 
-from .dialog__date import get_date_range_string
+from .dialog__date import get_date_range_string, open_date_range_dialog_async
 from .helpers import (
     # this is the order in helpers.py
     cardnames,
@@ -335,7 +335,7 @@ def _search_steps(
     for abbrev in ["dnf:", "dnc:"]:
         if before[-4:] == abbrev:
             prefixed_with_minus = True if minus_precedes_search_operator(before, abbrev) else False
-            char_to_del = len(abbrev) + 1 if minus_precedes_search_operator else len(abbrev)
+            char_to_del = len(abbrev) + 1 if prefixed_with_minus else len(abbrev)
             return (yield from _note_dialogs(parent, col, abbrev, before, after, char_to_del, prefixed_with_minus))
 
     for dialog_abbrev, anki_search_operator in {
@@ -755,9 +755,42 @@ def open_search_edit_dialog_async(
     if before_open:
         before_open()
     if isinstance(request, _DateRequest):
-        complete(_sync_date(parent, request), True)
-        return False
+        def date_finished(success, searchtext, trigger):
+            if not success:
+                complete((None, None, False), True)
+                return
+            if overrides()[1]:
+                trigger = not trigger
+            cut = request.length + int(request.negate)
+            prefix = request.before[:-cut] + searchtext
+            complete((prefix + request.after, len(prefix), trigger), True)
+
+        return open_date_range_dialog_async(
+            parent, parent.col, request.operator, request.negate, date_finished
+        )
     return present(request)
+
+
+def open_child_dialog(parent, dialog, on_finished):
+    """Own a menu or history sheet until its result has been consumed."""
+    parent._bettersearch_child = dialog
+
+    def finished(code):
+        dialog.finished.disconnect(finished)
+        parent._bettersearch_child = None
+        try:
+            if window_visible(parent):
+                on_finished(code)
+        finally:
+            dialog.deleteLater()
+
+    dialog.finished.connect(finished)
+    try:
+        dialog.open()
+    except Exception:
+        parent._bettersearch_child = None
+        raise
+    return True
 
 
 def window_visible(widget):
@@ -786,6 +819,12 @@ def trigger_guard(owner):
 def release_input(widget):
     widget.clearFocus()
     QGuiApplication.inputMethod().reset()
+
+
+def restore_input(parent, widget):
+    parent.raise_()
+    parent.activateWindow()
+    widget.setFocus()
 
 
 def handle_line_edit_change(parent, le, browser=False):
@@ -822,7 +861,7 @@ def handle_line_edit_change(parent, le, browser=False):
                         if mobile:
                             QGuiApplication.inputMethod().hide()
                     elif mobile and dialog_opened:
-                        le.setFocus()
+                        restore_input(parent, le)
                         le.setCursorPosition(newpos if newpos is not None else pos)
                 finally:
                     guard.finish()

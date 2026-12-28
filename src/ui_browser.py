@@ -22,7 +22,9 @@ from aqt.utils import (
 )
 
 from .config import gc, on_settings
-from .dialog__date import get_date_range_string
+from .dialog__date import get_date_range_string, open_date_range_dialog_async
+from .onTextChange import blocked_signals, open_child_dialog, release_input, restore_input, window_visible
+from .platform_utils import is_mobile_mode
 from .dialog__help import MiniHelpSearch
 from .dialog__multi_line import SearchBox
 from .filter_dialog import FilterDialog
@@ -37,7 +39,36 @@ def settings_helper():
     on_settings()
 
 
+def _mobile_write_search(browser, text, activate):
+    combo = browser.form.searchEdit
+    le = combo.lineEdit()
+    with blocked_signals(combo, le):
+        le.setText(text)
+    if activate:
+        browser.onSearchActivated()
+    else:
+        restore_input(browser, le)
+
+
 def date_range_dialog_helper(browser, search_operator):
+    if is_mobile_mode():
+        le = browser.form.searchEdit.lineEdit()
+
+        def finished(success, searchtext, trigger):
+            if not window_visible(browser):
+                return
+            if not success:
+                restore_input(browser, le)
+                return
+            if overrides()[1]:
+                trigger = not trigger
+            old = le.text()
+            if old and old != tr(TR.BROWSING_SEARCH_BAR_HINT):
+                searchtext = old + " " + searchtext
+            _mobile_write_search(browser, searchtext, trigger)
+
+        release_input(le)
+        return open_date_range_dialog_async(browser, browser.col, search_operator, False, finished)
     # self is browser
     success, searchtext, trigger_search_after = get_date_range_string(
         parent=browser, col=browser.col, search_operator=search_operator, prefixed_with_minus=False
@@ -60,6 +91,15 @@ def date_range_dialog_helper(browser, search_operator):
 def open_multiline_searchwindow(browser):
     le = browser.form.searchEdit.lineEdit()
     sbi = SearchBox(browser, le.text())
+    if is_mobile_mode():
+        def finished(code):
+            if code:
+                _mobile_write_search(browser, sbi.newsearch, True)
+            else:
+                restore_input(browser, le)
+
+        release_input(le)
+        return open_child_dialog(browser, sbi, finished)
     if isMac:
         sbi.open()
     else:
@@ -87,6 +127,17 @@ def search_history_helper(browser):
         check_prepend_minus_button=False,
         multi_selection_enabled=False,
     )
+    if is_mobile_mode():
+        le = browser.form.searchEdit.lineEdit()
+
+        def finished(code):
+            if code:
+                _mobile_write_search(browser, d.sel_keys_list[0].replace("\n", " "), True)
+            else:
+                restore_input(browser, le)
+
+        release_input(le)
+        return open_child_dialog(browser, d, finished)
     if d.exec():
         new = d.sel_keys_list[0].replace("\n", " ")
         le = browser.form.searchEdit.lineEdit()

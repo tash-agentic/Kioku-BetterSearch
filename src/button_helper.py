@@ -1,17 +1,27 @@
-from .onTextChange import onSearchEditTextChange
+from aqt.qt import QTimer
+
+from .onTextChange import (
+    blocked_signals,
+    onSearchEditTextChange,
+    open_search_edit_dialog_async,
+    release_input,
+    restore_input,
+    trigger_guard,
+    window_visible,
+)
+from .platform_utils import is_mobile_mode
 
 
-# some changes
 def button_helper(pte, parent, mw, col, arg, remove_on_cancel=True):
-    # pte = QPlainTextEdit-Instance,
-    # arg = string inserted by button that will later be processed
-    #       by onSearchEditTextChange
-
-    # https://stackoverflow.com/questions/26358945/qt-find-out-if-qspinbox-was-changed-by-user
-    pte.blockSignals(True)
-    _button_helper(pte, parent, mw, col, arg, remove_on_cancel)
-    pte.blockSignals(False)
-    pte.setFocus()
+    """Insert a button trigger and report whether focus belongs to a child sheet."""
+    mobile = is_mobile_mode()
+    if mobile and trigger_guard(parent).active:
+        return True
+    with blocked_signals(pte):
+        opened = _button_helper(pte, parent, mw, col, arg, remove_on_cancel)
+    if not opened:
+        pte.setFocus()
+    return opened
 
 
 def _button_helper(pte, parent, mw, col, arg, remove_on_cancel):
@@ -40,27 +50,73 @@ def _button_helper(pte, parent, mw, col, arg, remove_on_cancel):
         all_text = new
         pos = newpos
 
-    text_change_helper(pte, parent, mw, col, before=all_text, before_pos=pos, from_button=True)
+    return text_change_helper(pte, parent, mw, col, before=all_text, before_pos=pos, from_button=True)
 
 
-# only change: parent=self.parent, -> parent=self
+def _write_text(pte, text, pos):
+    with blocked_signals(pte):
+        pte.setPlainText(text)
+        cursor = pte.textCursor()
+        cursor.setPosition(pos)
+        pte.setTextCursor(cursor)
+
+
 def text_change_helper(pte, parent, mw, col, before=None, before_pos=None, from_button=False):
-    pos = pte.textCursor().position()
-    newtext, newpos, triggersearch = onSearchEditTextChange(
-        parent=parent,
-        move_dialog_in_browser=False,
-        include_filtered_in_deck=True,
-        input_text=pte.toPlainText(),
-        cursorpos=pos,
-        from_button=from_button,
-    )
-    if newtext != None:
-        pte.setPlainText(newtext)
-        cursor = pte.textCursor()
-        cursor.setPosition(newpos)
-        pte.setTextCursor(cursor)
-    elif before is not None:
-        pte.setPlainText(before)
-        cursor = pte.textCursor()
-        cursor.setPosition(before_pos)
-        pte.setTextCursor(cursor)
+    if not is_mobile_mode():
+        newtext, newpos, _ = onSearchEditTextChange(
+            parent, False, True, pte.toPlainText(), pte.textCursor().position(), from_button
+        )
+        if newtext is not None:
+            _write_text(pte, newtext, newpos)
+        elif before is not None:
+            _write_text(pte, before, before_pos)
+        return False
+
+    guard = trigger_guard(parent)
+
+    def complete(newtext, newpos, triggersearch, dialog_opened):
+        try:
+            if not window_visible(parent) or not window_visible(pte):
+                return
+            with guard.writing():
+                if newtext is not None:
+                    _write_text(pte, newtext, newpos)
+                elif before is not None:
+                    _write_text(pte, before, before_pos)
+            if dialog_opened:
+                restore_input(parent, pte)
+        finally:
+            guard.finish()
+
+    def run():
+        if not guard.begin():
+            return False
+        opened = False
+        try:
+            if not window_visible(parent) or not window_visible(pte):
+                return False
+            try:
+                text, pos = pte.toPlainText(), pte.textCursor().position()
+            except RuntimeError:
+                # A deferred edit can outlive its wrapped editor.
+                return False
+            opened = open_search_edit_dialog_async(
+                parent, False, True, text, pos, complete,
+                before_open=lambda: release_input(pte), from_button=from_button,
+            )
+            # Disabled / empty button triggers have no completion callback.
+            if not opened and before is not None and guard.active:
+                complete(None, None, False, False)
+            return opened
+        finally:
+            if not opened:
+                guard.finish()
+
+    if from_button:
+        # A tap supersedes the queued edit. That tick will find no pending work.
+        if guard.pending or guard.schedule():
+            return run()
+        return guard.active
+    if guard.schedule():
+        QTimer.singleShot(0, run)
+    return False

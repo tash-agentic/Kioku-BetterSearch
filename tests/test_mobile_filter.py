@@ -142,6 +142,17 @@ class SearchMatchingTests(unittest.TestCase):
                     expected,
                 )
 
+    def test_exclusion_respects_start_end_and_combined_anchors(self):
+        keys = ["abc", "abcdef", "xabc", "xabcx", "abcabc", "other"]
+        for query, expected in (
+            ("~abc", ["other"]),
+            ("~^abc", ["xabc", "xabcx", "other"]),
+            ("~abc$$", ["abcdef", "xabcx", "other"]),
+            ("~^abc$$", ["abcdef", "xabc", "xabcx", "other"]),
+        ):
+            with self.subTest(query=query):
+                self.assertEqual(process_search_string_withStart(query, keys, "$$", "~", "^"), expected)
+
     def test_parsed_terms_preserve_phrase_and_modifier_flags(self):
         self.assertEqual(
             split_search_terms_withStart('^"alpha beta" gamma$$ ~delta', "$$", "~", "^"),
@@ -253,11 +264,13 @@ class SearchFlowTests(unittest.TestCase):
             spec.loader.exec_module(search)
         search.overrides.return_value = (False,) * 4
         search.gc.side_effect = lambda keys, default=False: {
-            "modify_tag": True, "date range dialog for added: string": "dadded:",
+            "modify_tag": True,
+            **{f"date range dialog for {op}: string": f"d{op}:"
+               for op in ("added", "edited", "rated", "introduced", "resched")},
         }.get(keys[-1], default)
         self.pending = []
         search.QTimer.singleShot.side_effect = lambda delay, fn: self.pending.append(fn)
-        self.parent = Mock(spec=["form", "col", "isVisible", "onSearchActivated"])
+        self.parent = Mock(spec=["form", "col", "isVisible", "onSearchActivated", "raise_", "activateWindow"])
         self.parent.col.models.allNames.return_value = ["Basic"]
         self.parent.col.models.byName.return_value = {
             "type": 0, "flds": [{"name": "Front"}, {"name": "Back"}], "tmpls": [{"name": "One"}],
@@ -359,6 +372,91 @@ class SearchFlowTests(unittest.TestCase):
         self.parent.onSearchActivated.assert_called_once()
         self.assertFalse(self.parent._bettersearch_guard.active)
 
+    def test_plain_note_triggers_preserve_prefix_and_cursor(self):
+        for term in ("dnf:", "dnc:"):
+            for prefix in ("", "existing\n"):
+                with self.subTest(term=term, prefix=prefix):
+                    self.complete.reset_mock()
+                    self.assertTrue(self.start(prefix + term))
+                    self.finish("Basic")
+                    expected = prefix + "note:Basic"
+                    if term == "dnf:":
+                        self.pending.pop()()
+                        self.finish("Front")
+                        expected += ' "Front:**"'
+                    pos = len(expected) - (2 if term == "dnf:" else 0)
+                    self.complete.assert_called_once_with(expected, pos, False, dialog_opened=True)
+
+    def test_typed_date_holds_guard_and_restores_negated_cursor(self):
+        self.search.is_mobile_mode = lambda: True
+        self.search.open_date_range_dialog_async.return_value = True
+        le = self.parent.form.searchEdit.lineEdit()
+        le.text.return_value = "-dadded: tail"
+        le.cursorPosition.return_value = 8
+        self.search.handle_line_edit_change(self.parent, le, True)
+        self.pending.pop()()
+        self.assertTrue(self.parent._bettersearch_guard.active)
+        args = self.search.open_date_range_dialog_async.call_args.args
+        self.assertEqual(args[:4], (self.parent, self.parent.col, "added", True))
+        le.setFocus.assert_not_called()
+        args[-1](True, "-added:5", False)
+        le.setText.assert_called_once_with("-added:5 tail")
+        le.setCursorPosition.assert_called_with(8)
+        le.setFocus.assert_called_once()
+        self.assertFalse(self.parent._bettersearch_guard.active)
+
+    def load_buttons(self):
+        path = Path(__file__).resolve().parents[1] / "src" / "button_helper.py"
+        spec = importlib.util.spec_from_file_location("src._test_buttons", path)
+        buttons = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, {"src.onTextChange": self.search, "aqt.qt": self.search}):
+            spec.loader.exec_module(buttons)
+        buttons.is_mobile_mode = lambda: True
+        self.search.open_date_range_dialog_async.return_value = True
+        return buttons
+
+    def test_five_multiline_date_buttons_defer_focus_and_restore_on_cancel(self):
+        buttons = self.load_buttons()
+        for op in ("added", "edited", "rated", "introduced", "resched"):
+            with self.subTest(op=op):
+                pte = Mock()
+                pte.toPlainText.side_effect = ["old", f"old\nd{op}:"]
+                pte.textCursor().position.side_effect = [3, len(op) + 6]
+                pte.blockSignals.return_value = False
+                self.parent.raise_.reset_mock()
+                self.assertTrue(buttons.button_helper(pte, self.parent, None, self.parent.col, f"d{op}:"))
+                self.assertTrue(self.parent._bettersearch_guard.active)
+                args = self.search.open_date_range_dialog_async.call_args.args
+                self.assertEqual(args[2:4], (op, False))
+                pte.setFocus.assert_not_called()
+                self.parent.raise_.assert_not_called()
+                args[-1](False, None, False)
+                pte.setPlainText.assert_called_with("old")
+                pte.textCursor().setPosition.assert_called_with(3)
+                pte.blockSignals.assert_called_with(False)
+                pte.setFocus.assert_called_once()
+                self.parent.raise_.assert_called_once()
+                self.assertFalse(self.parent._bettersearch_guard.active)
+
+    def test_multiline_deferred_edit_handles_deleted_editor_and_accepted_date(self):
+        buttons = self.load_buttons()
+        pte = Mock()
+        pte.toPlainText.return_value = "drated:"
+        pte.textCursor().position.return_value = 7
+        for _ in range(3):
+            buttons.text_change_helper(pte, self.parent, None, self.parent.col)
+        self.assertEqual(len(self.pending), 1)
+        pte.isVisible.side_effect = RuntimeError("deleted")
+        self.pending.pop()()
+        self.assertFalse(self.parent._bettersearch_guard.active)
+        pte.isVisible.side_effect = None
+        buttons.text_change_helper(pte, self.parent, None, self.parent.col)
+        self.pending.pop()()
+        self.search.open_date_range_dialog_async.call_args.args[-1](True, "rated:2", True)
+        pte.setPlainText.assert_called_once_with("rated:2")
+        self.parent.onSearchActivated.assert_not_called()
+        self.assertFalse(self.parent._bettersearch_guard.active)
+
     def test_desktop_keeps_exec_and_tuple(self):
         self.search.FilterDialog.side_effect = None
         d = self.search.FilterDialog.return_value
@@ -413,3 +511,56 @@ class MobileLayoutTests(unittest.TestCase):
         d.matched_items_in_list_widget.pop()
         d.maybe_show_warning_about_hidden_tags()
         d.label_not_all_shown.setVisible.assert_called_with(False)
+
+
+class ComboKeyTests(unittest.TestCase):
+    def test_scoped_qt6_alt_return_and_enter(self):
+        path = Path(__file__).resolve().parents[1] / "src" / "ui_browser_ComboReplacer.py"
+        spec = importlib.util.spec_from_file_location("src._test_combo", path)
+        combo = importlib.util.module_from_spec(spec)
+        qt = SimpleNamespace(KeyboardModifier=SimpleNamespace(AltModifier=1),
+                             Key=SimpleNamespace(Key_Return=2, Key_Enter=3))
+        aqt = Mock()
+        modules = {"aqt": aqt, "aqt.browser": Mock(), "aqt.qt": Mock(Qt=qt, QPlainTextEdit=object),
+                   "src.config": Mock(), "src.hint": Mock(), "src.onTextChange": Mock()}
+        with patch.dict(sys.modules, modules):
+            spec.loader.exec_module(combo)
+        for key in (qt.Key.Key_Return, qt.Key.Key_Enter):
+            with self.subTest(key=key):
+                widget, event = Mock(), Mock()
+                event.key.return_value = key
+                aqt.mw.app.keyboardModifiers.return_value = 1
+                combo.ComboReplacer.keyPressEvent(widget, event)
+                widget.insert_newline.assert_called_once()
+                widget.browser.onSearchActivated.assert_not_called()
+                aqt.mw.app.keyboardModifiers.return_value = 0
+                combo.ComboReplacer.keyPressEvent(widget, event)
+                widget.browser.onSearchActivated.assert_called_once()
+
+
+class DateSheetTests(unittest.TestCase):
+    def test_date_reference_lasts_until_accept_or_cancel(self):
+        path = Path(__file__).resolve().parents[1] / "src" / "dialog__date.py"
+        spec = importlib.util.spec_from_file_location("src._test_dates", path)
+        dates = importlib.util.module_from_spec(spec)
+        with patch("src.in_full_anki_with_gui", False), patch.dict(sys.modules, {"src.config": Mock()}):
+            spec.loader.exec_module(dates)
+        parent, col = SimpleNamespace(), Mock()
+        col.schedVer.return_value = 2
+        col.conf = {"rollover": 4}
+        for code in (0, 1):
+            with self.subTest(code=code):
+                done = Mock()
+                dialog = Mock(lower=7, upper=3, run_search_on_exit=True)
+                dates.DatesDialog = Mock(return_value=dialog)
+                self.assertTrue(dates.open_date_range_dialog_async(parent, col, "rated", True, done))
+                self.assertIs(parent._bettersearch_date, dialog)
+                dialog.open.assert_called_once()
+                done.assert_not_called()
+                dialog.finished.connect.call_args.args[0](code)
+                self.assertIsNone(parent._bettersearch_date)
+                if code:
+                    done.assert_called_once_with(True, "(-rated:7 OR rated:2)", True)
+                else:
+                    done.assert_called_once_with(False, None, False)
+                dialog.deleteLater.assert_called_once()

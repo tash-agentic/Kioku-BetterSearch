@@ -134,10 +134,10 @@ class ComboReplacer(QPlainTextEdit):
         key = event.key()
         # modshift = True if (mw.app.keyboardModifiers() & Qt.ShiftModifier) else False
         # modctrl = True if (mw.app.keyboardModifiers() & Qt.ControlModifier) else False
-        modalt = True if (mw.app.keyboardModifiers() & Qt.AltModifier) else False
-        if modalt and key in (Qt.Key_Return, Qt.Key_Enter):
+        modalt = True if (mw.app.keyboardModifiers() & Qt.KeyboardModifier.AltModifier) else False
+        if modalt and key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self.insert_newline()
-        elif key in (Qt.Key_Return, Qt.Key_Enter):
+        elif key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self.browser.onSearchActivated()
         else:
             super().keyPressEvent(event)

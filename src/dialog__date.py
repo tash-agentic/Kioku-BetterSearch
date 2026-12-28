@@ -1,12 +1,16 @@
 import datetime
 
 from .config import gc, wcs
+from .platform_utils import is_mobile_mode
 from . import in_full_anki_with_gui
 
 if in_full_anki_with_gui:
     from aqt import mw
     from aqt.qt import (
+        QBoxLayout,
         QDate,
+        QScrollArea,
+        QWidget,
         QDialog,
         Qt,
         qtmajor,
@@ -62,6 +66,34 @@ def get_date_range_string(
         ), None
 
 
+def open_date_range_dialog_async(parent, col, search_operator, prefixed_with_minus, on_complete):
+    today = today_as_datetime_adjusted_for_next_day_starts_at(col, datetime.datetime.today())
+    dialog = DatesDialog(parent, search_operator, today, prefixed_with_minus)
+    parent._bettersearch_date = dialog
+
+    def finished(code):
+        dialog.finished.disconnect(finished)
+        parent._bettersearch_date = None
+        try:
+            if code:
+                text = date_range_string_from_upper_and_lower(
+                    dialog.lower, dialog.upper, search_operator, prefixed_with_minus
+                )
+                on_complete(True, text, dialog.run_search_on_exit)
+            else:
+                on_complete(False, None, False)
+        finally:
+            dialog.deleteLater()
+
+    dialog.finished.connect(finished)
+    try:
+        dialog.open()
+    except Exception:
+        parent._bettersearch_date = None
+        raise
+    return True
+
+
 # TODO: simplify this
 def today_as_datetime_adjusted_for_next_day_starts_at(col, today):
     # dayOffset - next day starts at
@@ -109,6 +141,7 @@ if in_full_anki_with_gui:
             mw.garbage_collect_on_dialog_finish(self)
             self.form = date_dialog_ui.Ui_Dialog()
             self.form.setupUi(self)
+            self.is_mobile = is_mobile_mode()
             self.today_in_dt = today_as_dt
             self.setupUI()
             self.setupConnections()
@@ -119,8 +152,11 @@ if in_full_anki_with_gui:
         def setupUI(self):
             self.form.qlabel_top.setText(toptext)
             self.setWindowTitle("Anki: Pick Dates")
-            self.resize(800, 650)
-            restoreGeom(self, size_string)
+            if self.is_mobile:
+                self._mobile_layout()
+            else:
+                self.resize(800, 650)
+                restoreGeom(self, size_string)
             self.form.pb_accepted.clicked.connect(self.accept)
             self.form.pb_accepted.setShortcut("Ctrl+Return")
             self.form.pb_accepted.setToolTip("Ctrl+Return")
@@ -146,6 +182,26 @@ if in_full_anki_with_gui:
             self.form.qsp_after.setMinimum(1)
             self.form.qsp_after.setMaximum(6000)
 
+        def _mobile_layout(self):
+            form = self.form
+            form.qlabel_top.setText("Choose the start and end dates, or set the number of days ago.")
+            calendars = form.horizontalLayout_2
+            form.verticalLayout_3.removeItem(calendars)
+            calendars.takeAt(1)  # Desktop spacer between the two calendar columns.
+            calendars.setDirection(QBoxLayout.Direction.TopToBottom)
+            container = QWidget()
+            container.setLayout(calendars)
+            scroll = QScrollArea(self)
+            scroll.setWidgetResizable(True)
+            scroll.setWidget(container)
+            form.verticalLayout_3.insertWidget(1, scroll, 1)
+            form.cb_run_search_after.setText("Auto-search")
+            form.horizontalLayout.removeWidget(form.cb_run_search_after)
+            form.verticalLayout_3.insertWidget(2, form.cb_run_search_after)
+            for button in (form.pb_accepted, form.pb_rejected):
+                button.setMinimumHeight(40)
+            self.adjustSize()
+
         def setupConnections(self):
             # calendar widget changed
             self.form.cw_before.selectionChanged.connect(
@@ -159,12 +215,12 @@ if in_full_anki_with_gui:
 
             # spinbox changed
             self.form.qsp_before.valueChanged.connect(
-                lambda cw=self.form.cw_before, sb=self.form.qsp_before: self.adjust_calendar_based_on_spinbox_change(
+                lambda value, cw=self.form.cw_before, sb=self.form.qsp_before: self.adjust_calendar_based_on_spinbox_change(
                     cw, sb
                 )
             )
             self.form.qsp_after.valueChanged.connect(
-                lambda cw=self.form.cw_after, sb=self.form.qsp_after: self.adjust_calendar_based_on_spinbox_change(
+                lambda value, cw=self.form.cw_after, sb=self.form.qsp_after: self.adjust_calendar_based_on_spinbox_change(
                     cw, sb
                 )
             )
@@ -187,7 +243,8 @@ if in_full_anki_with_gui:
             cal_widget.blockSignals(False)
 
         def reject(self):
-            saveGeom(self, size_string)
+            if not self.is_mobile:
+                saveGeom(self, size_string)
             QDialog.reject(self)
 
         def accept(self):
@@ -197,7 +254,11 @@ if in_full_anki_with_gui:
             self.run_search_on_exit = checked
             wcs(["filter dialog automatically search on close", "Date Dialogs"], checked)
             if self.upper > self.lower:  # upper/before may not be more in the past than lower/after
-                tooltip("the before date(right) may not be earlier than the after date(left)")
+                if self.is_mobile:
+                    tooltip("The end date cannot be earlier than the start date.")
+                else:
+                    tooltip("the before date(right) may not be earlier than the after date(left)")
                 return
-            saveGeom(self, size_string)
+            if not self.is_mobile:
+                saveGeom(self, size_string)
             QDialog.accept(self)
