@@ -118,7 +118,9 @@ try:
 except:
     in_full_anki_with_gui = False
 else:
-    in_full_anki_with_gui = True
+    in_full_anki_with_gui = mw is not None
+
+if in_full_anki_with_gui:
     from . import browser_shortcuts_for_insert_dialog
     from . import config
     from . import ui_browser

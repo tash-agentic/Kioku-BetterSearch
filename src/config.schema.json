@@ -267,6 +267,11 @@
                     "default": "CollapsibleSections",
                     "description": ""
                 },
+                "mobile mode": {
+                    "type": "string",
+                    "enum": ["auto", "on", "off"],
+                    "default": "auto"
+                },
                 "use gui config window instead of built-in dialog": {
                     "type": "boolean",
                     "default": true,

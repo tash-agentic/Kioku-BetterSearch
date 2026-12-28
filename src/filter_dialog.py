@@ -51,6 +51,8 @@ from aqt.qt import (
     QCheckBox,
     QDialog,
     QEvent,
+    QGuiApplication,
+    QTimer,
     QHBoxLayout,
     QKeySequence,
     QLabel,
@@ -66,6 +68,8 @@ from aqt.qt import (
 from aqt.utils import tooltip, restoreGeom, saveGeom
 
 from .config import gc, wcs
+from .filter_logic import compose_preedit_text, process_search_string_withStart, split_search_terms_withStart
+from .platform_utils import is_mobile_mode
 from .highlight_delegate import HighlightDelegate
 
 
@@ -73,11 +77,32 @@ inputline_last_content = {}
 
 
 class PanelInputLine(QLineEdit):
+    filter_text_changed = pyqtSignal(str)
     down_pressed = pyqtSignal()
     up_pressed = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self._last_emitted_filter_text = ""
+        self._handling_ime = False
+        self.textChanged.connect(self._emit_filter_text)
+
+    def _emit_filter_text(self, text):
+        if not self._handling_ime and text != self._last_emitted_filter_text:
+            self._last_emitted_filter_text = text
+            self.filter_text_changed.emit(text)
+
+    def inputMethodEvent(self, event):
+        # A commit and the next preedit can arrive together. Publish just the final composition.
+        self._handling_ime = True
+        try:
+            super().inputMethodEvent(event)
+        finally:
+            self._handling_ime = False
+        text = self.text()
+        # Qt positions count UTF-16 code units, including surrogate pairs.
+        pos = len(text.encode("utf-16-le")[:2 * self.cursorPosition()].decode("utf-16-le", "ignore"))
+        self._emit_filter_text(compose_preedit_text(text, pos, event.preeditString()))
 
     def keyPressEvent(self, event):
         super().keyPressEvent(event)
@@ -146,8 +171,11 @@ class FilterDialog(QDialog):
         self.endswith_sign = gc(["filter dialog", "filter dialog: endswith character(s)"], "$$")
         self.exclude_sign = gc(["filter dialog", "filter dialog: exclude character (max one char)"], "!")
         self.startswith_sign = gc(["filter dialog", "filter dialog: startswith character (max one char)"], "^")
+        self.is_mobile = is_mobile_mode()
+        self._current_search_text = ""
+        self._did_mobile_focus_handoff = False
         self.initUI()
-        if self.adjustposition:
+        if self.adjustposition and not self.is_mobile:
             self.moveWindow()
         if prefill:
             self.input_line.setText(prefill)
@@ -155,6 +183,13 @@ class FilterDialog(QDialog):
     def initUI(self):
         vlay = QVBoxLayout()
         self.input_line = PanelInputLine()
+        if self.is_mobile:
+            self.input_line.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+            self.input_line.setPlaceholderText("Type to filter...")
+            self.input_line.setClearButtonEnabled(True)
+            self.input_line.setInputMethodHints(
+                self.input_line.inputMethodHints() | Qt.InputMethodHint.ImhNoAutoUppercase
+            )
         if self.info_text_top:
             self.info_box = QLabel()
             self.info_box.setWordWrap(True)
@@ -241,18 +276,44 @@ class FilterDialog(QDialog):
 
         self.update_listwidget()
         self.setLayout(vlay)
-        self.resize(800, 350)
-        restoreGeom(self, f"BrowserSearchInserterFP-{self.context}")
+        if not self.is_mobile:
+            self.resize(800, 350)
+            restoreGeom(self, f"BrowserSearchInserterFP-{self.context}")
 
         # connections
-        self.input_line.textChanged.connect(self.text_changed)
+        if self.is_mobile:
+            self.input_line.filter_text_changed.connect(self.text_changed)
+        else:
+            self.input_line.textChanged.connect(self.text_changed)
         self.input_line.returnPressed.connect(self.return_pressed)
         self.input_line.down_pressed.connect(self.down_pressed)
         self.input_line.up_pressed.connect(self.up_pressed)
         self.list_widget.itemDoubleClicked.connect(self.item_doubleclicked)
         self.list_widget.installEventFilter(self)
-        self.input_line.setFocus()
+        if not self.is_mobile:
+            self.input_line.setFocus()
         self.maybe_show_warning_about_hidden_tags()
+
+    def _save_geom(self):
+        if not self.is_mobile:
+            saveGeom(self, f"BrowserSearchInserterFP-{self.context}")
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self.is_mobile and not event.spontaneous() and not self._did_mobile_focus_handoff:
+            self._did_mobile_focus_handoff = True
+            QTimer.singleShot(0, self._focus_input_for_mobile)
+
+    def _focus_input_for_mobile(self):
+        if not self.isVisible():
+            return
+        self.raise_()
+        self.activateWindow()
+        self.input_line.setAttribute(Qt.WidgetAttribute.WA_InputMethodEnabled, True)
+        self.input_line.setFocus(Qt.FocusReason.PopupFocusReason)
+        method = QGuiApplication.inputMethod()
+        method.show()
+        method.update(Qt.InputMethodQuery.ImQueryAll)
 
     def moveWindow(self):
         if not self.parent_is_browser:
@@ -277,7 +338,7 @@ class FilterDialog(QDialog):
     def reject(self):
         # global inputline_last_content
         # inputline_last_content[self.context] = self.input_line.text()
-        saveGeom(self, f"BrowserSearchInserterFP-{self.context}")
+        self._save_geom()
         QDialog.reject(self)
 
     def accept(self):
@@ -286,7 +347,7 @@ class FilterDialog(QDialog):
         if not sel_rows or len(self.matched_items_in_list_widget) == 0:
             tooltip("nothing selected. Aborting ...")
             return
-        saveGeom(self, f"BrowserSearchInserterFP-{self.context}")
+        self._save_geom()
         self.addstar = self.cb_star.isChecked()
         self.neg = self.cb_neg.isChecked()
         self.sel_keys_list = [self.matched_items_in_list_widget[row] for row in sel_rows]
@@ -304,7 +365,7 @@ class FilterDialog(QDialog):
 
     def only_input_line(self):
         global inputline_last_content
-        saveGeom(self, f"BrowserSearchInserterFP-{self.context}")
+        self._save_geom()
         self.addstar = self.cb_star.isChecked()
         self.neg = self.cb_neg.isChecked()
         self.sel_value_from_dict = self.input_line.text()
@@ -325,7 +386,7 @@ class FilterDialog(QDialog):
         self.list_widget.setCurrentRow(0)
         if gc(["filter dialog", "filter dialog: highlight matches in list"]):
             term_tuples = split_search_terms_withStart(
-                self.input_line.text(), self.endswith_sign, self.exclude_sign, self.startswith_sign
+                self._current_search_text, self.endswith_sign, self.exclude_sign, self.startswith_sign
             )
             terms = [item[3] for item in term_tuples if item[0]]
             self._delegate.setFilters(terms)
@@ -340,8 +401,10 @@ class FilterDialog(QDialog):
         else:
             self.label_not_all_shown.setVisible(False)
 
-    def text_changed(self):
-        search_string = self.input_line.text()
+    def text_changed(self, search_string=None):
+        if search_string is None:
+            search_string = self.input_line.text()
+        self._current_search_text = search_string
         if (
             search_string == "re:"
             and self.context == "tag"
@@ -349,21 +412,23 @@ class FilterDialog(QDialog):
         ):
             msg = "re: directly exists the tag filter dialog. If you don't want this adjust the BetterSearch settings"
             self.tooltip_after_exit_for_parent = msg
-            self.sel_keys_list = "re:"
+            self.sel_keys_list = ["re:"] if self.is_mobile else "re:"
             self.addstar = False
             self.neg = False
             self.just_returned_input_line_content = False
-            saveGeom(self, f"BrowserSearchInserterFP-{self.context}")
+            self._save_geom()
             QDialog.accept(self)
+            return
         if search_string == gc(
             ["filter dialog", "filter dialog: typing this restores inputline content from last time"]
         ):
             self.input_line.setText(inputline_last_content.get(self.context, ""))
             return
-        if not search_string:
-            search_string = ""
+        ignore_case = self.is_mobile or bool(gc(
+            ["filter dialog", "filter dialog: ignore upper and lower case (case insensitive search)"], False
+        ))
         self.matched_items_in_list_widget = process_search_string_withStart(
-            search_string, self.keys, self.endswith_sign, self.exclude_sign, self.startswith_sign
+            self._current_search_text, self.keys, self.endswith_sign, self.exclude_sign, self.startswith_sign, ignore_case
         )
         if search_string in self.matched_items_in_list_widget:
             self.matched_items_in_list_widget.insert(
@@ -397,100 +462,3 @@ class FilterDialog(QDialog):
             return True
         else:
             return QWidget.eventFilter(self, watched, event)
-
-
-def process_search_string_withStart(search_terms, keys, endswith_sign, exclude_sign, startswith_sign):
-    """inspired by find_in_files from sublimelesszk"""
-    if gc(["filter dialog", "filter dialog: ignore upper and lower case (case insensitive search)"]):
-        search_terms = search_terms.lower()
-    search_terms = split_search_terms_withStart(search_terms, endswith_sign, exclude_sign, startswith_sign)
-    results = []
-    for elem in keys:
-        for presence, atstart, atend, term in search_terms:
-            if term.islower():
-                i = elem.lower()
-            else:
-                i = elem
-
-            if presence:
-                if term not in i:
-                    break
-                elif atstart and not i.startswith(term):
-                    break
-                elif atend and not i.endswith(term):
-                    break
-            else:  # not in
-                if term in i:
-                    break
-                elif atstart and i.startswith(term):
-                    break
-                elif atend and not i.endswith(term):
-                    break
-        else:
-            results.append(elem)
-    return results
-
-
-def split_search_terms_withStart(search_string, endswith_sign, exclude_sign, startswith_sign):
-    """
-    Split a search-spec (for find in files) into tuples:
-    (in_neg, at_start, at_end, string)
-    in_neg: True: must be contained, False must not be contained
-    at_start:
-    at_end:
-    string: what must (not) be contained
-    """
-    in_quotes = False
-    in_neg = False
-
-    at_start = False
-    at_end = False
-
-    pos = 0
-    str_len = len(search_string)
-    results = []
-    current_snippet = ""
-
-    literal_quote_sign = '"'
-
-    while pos < str_len:
-        if search_string[pos:].startswith(literal_quote_sign):
-            in_quotes = not in_quotes
-            if not in_quotes:
-                # finish this snippet
-                if current_snippet:
-                    if current_snippet.endswith(endswith_sign):
-                        current_snippet = current_snippet[: -len(endswith_sign)]
-                        at_end = True
-                    results.append((in_neg, at_start, at_end, current_snippet))
-                    at_end = False
-                in_neg = False
-                current_snippet = ""
-            pos += 1
-        elif search_string[pos:].startswith(exclude_sign) and not in_quotes and not current_snippet:
-            in_neg = True
-            pos += 1
-        elif search_string[pos:].startswith(startswith_sign) and not in_quotes and not current_snippet:
-            at_start = True
-            pos += 1
-        elif search_string[pos] in (" ", "\t") and not in_quotes:
-            # push current snippet
-            if current_snippet:
-                if current_snippet.endswith(endswith_sign):
-                    current_snippet = current_snippet[: -len(endswith_sign)]
-                    at_end = True
-                results.append((in_neg, at_start, at_end, current_snippet))
-                at_end = False
-            in_neg = False
-            at_start = False
-            current_snippet = ""
-            pos += 1
-        else:
-            current_snippet += search_string[pos]
-            pos += 1
-    if current_snippet:
-        if current_snippet.endswith(endswith_sign):
-            current_snippet = current_snippet[: -len(endswith_sign)]
-            at_end = True
-        results.append((in_neg, at_start, at_end, current_snippet))
-    return [(not in_neg, at_start, at_end, s) for in_neg, at_start, at_end, s in results]

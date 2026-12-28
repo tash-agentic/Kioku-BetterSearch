@@ -76,7 +76,10 @@ explanations_dict = {
 # I'm assuming you rarely have limited allowed values. So I think a flat dict
 # with tuples is simpler than a nested dict that mirrors your full conf
 # or reading from a config.schema.json
-allowed_values_dict = {("misc", "config dialog style"): ["GroupBoxes", "CollapsibleSections"]}
+allowed_values_dict = {
+    ("misc", "config dialog style"): ["GroupBoxes", "CollapsibleSections"],
+    ("misc", "mobile mode"): ["auto", "on", "off"],
+}
 
 
 def on_settings():

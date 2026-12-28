@@ -15,7 +15,7 @@ from .config import gc
 from .hint import (
     browser_searchEdit_hint_shown,
 )
-from .onTextChange import onSearchEditTextChange
+from .onTextChange import handle_line_edit_change
 from .ui_browser import (
     search_history_helper,
     open_multiline_searchwindow,
@@ -31,23 +31,7 @@ Browser.setupSearch = wrap(Browser.setupSearch, mysearch_41)
 
 
 def onBrowserSearchEditTextChange(self, arg):
-    le = self.form.searchEdit.lineEdit()
-    pos = le.cursorPosition()
-    newtext, newpos, triggersearch = onSearchEditTextChange(
-        parent=self,
-        move_dialog_in_browser=True,
-        include_filtered_in_deck=True,
-        input_text=le.text(),
-        cursorpos=pos,
-    )
-    if newtext is None:
-        return
-    else:
-        le.setText(newtext)
-        if newpos:
-            le.setCursorPosition(newpos)
-        if triggersearch:  # randialog and TriggerSearchAfter:
-            self.onSearchActivated()
+    handle_line_edit_change(self, self.form.searchEdit.lineEdit(), browser=True)
 
 
 Browser.onBrowserSearchEditTextChange = onBrowserSearchEditTextChange
