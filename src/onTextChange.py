@@ -135,7 +135,9 @@ def _note_dialogs(parent, col, term, before, after, chars_to_del, prefixed_with_
     all_cards = "--All the Card Types--"
     selection, negate = "", False
     if field:
-        fields = [f["name"] for f in nt["flds"]] if nt else fieldnames(col)
+        # fieldnames() includes the separator for field:, but dnf: adds its own.
+        fields = ([f["name"] for f in nt["flds"]] if nt else
+                  [name.removesuffix(":") for name in fieldnames(col)])
         if not nt or len(fields) > 1:
             second = yield from _note_selection(
                 parent, [all_cards] + fields if nt else fields,

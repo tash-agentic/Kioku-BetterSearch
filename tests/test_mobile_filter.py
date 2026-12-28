@@ -306,6 +306,23 @@ class SearchFlowTests(unittest.TestCase):
         self.complete.assert_called_once_with(out, len(out) - 2, False, dialog_opened=True)
         self.before.assert_called_once()
 
+    def test_all_note_types_inserts_one_field_separator(self):
+        self.search.fieldnames.return_value = ["Front:", "Back:"]
+        expected = '"Front:**"'
+        self.assertTrue(self.start("-dnf:"))
+        self.finish("--All Note Types--")
+        self.pending.pop()()
+        options = self.search.FilterDialog.call_args.kwargs["values_as_list_or_dict"]
+        self.assertEqual(options, ["Front", "Back"])
+        self.finish(options[0])
+        self.complete.assert_called_once_with(expected, len(expected) - 2, False, dialog_opened=True)
+
+        first, second = self.dialogs
+        self.search.get_filter_dialog_output = Mock(side_effect=[first, second])
+        result = self.search.onSearchEditTextChange(self.parent, True, True, "-dnf:", 5)
+        self.assertEqual(result, (expected, len(expected) - 2, False))
+        self.assertEqual(self.search.get_filter_dialog_output.call_args.kwargs["values_as_list_or_dict"], options)
+
     def test_cancel_either_step_and_skip_single_card(self):
         self.assertTrue(self.start("-dnf:"))
         self.finish()
