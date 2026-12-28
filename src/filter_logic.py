@@ -165,12 +165,17 @@ def process_search_string_withStart(search_terms, keys, endswith_sign, exclude_s
                     break
                 elif atend and not i.endswith(term):
                     break
-            else:  # not in
-                if term in i:
-                    break
-                elif atstart and i.startswith(term):
-                    break
-                elif atend and not i.endswith(term):
+            else:  # Exclude only matches satisfying every requested anchor.
+                if atstart and atend:
+                    if i.startswith(term) and i.endswith(term):
+                        break
+                elif atstart:
+                    if i.startswith(term):
+                        break
+                elif atend:
+                    if i.endswith(term):
+                        break
+                elif term in i:
                     break
         else:
             results.append(elem)
