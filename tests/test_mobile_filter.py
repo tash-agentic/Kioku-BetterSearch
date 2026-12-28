@@ -5,7 +5,7 @@ import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from src.filter_logic import (
     PendingTriggerGuard,
@@ -368,3 +368,48 @@ class SearchFlowTests(unittest.TestCase):
         self.assertEqual(result, ("tag:blue", 8, True))
         d.exec.assert_called_once()
         d.open.assert_not_called()
+
+
+class MobileLayoutTests(unittest.TestCase):
+    def setUp(self):
+        path = Path(__file__).resolve().parents[1] / "src" / "filter_dialog.py"
+        spec = importlib.util.spec_from_file_location("src._test_layout", path)
+        module = importlib.util.module_from_spec(spec)
+        qt = Mock(QDialog=object, QLineEdit=object)
+        modules = {"aqt": Mock(), "aqt.qt": qt, "aqt.utils": Mock(),
+                   "src.config": Mock(), "src.highlight_delegate": Mock()}
+        with patch.dict(sys.modules, modules):
+            spec.loader.exec_module(module)
+        self.dialog = module.FilterDialog.__new__(module.FilterDialog)
+        self.dialog.is_mobile = True
+        self.dialog.list_widget = Mock()
+
+    def test_uniform_rows_only_for_single_line_results(self):
+        for keys, uniform in [(["a", "b"], True), (["a", "b\nsecond line"], False)]:
+            with self.subTest(keys=keys):
+                self.dialog.keys = keys
+                self.dialog._configure_mobile_list()
+                self.dialog.list_widget.setUniformItemSizes.assert_called_with(uniform)
+
+    def test_failed_refresh_restores_previous_paint_state(self):
+        widget = self.dialog.list_widget
+        self.dialog._refresh_items = Mock(side_effect=ValueError("row"))
+        for enabled in (False, True):
+            with self.subTest(enabled=enabled):
+                widget.reset_mock()
+                widget.updatesEnabled.return_value = enabled
+                with self.assertRaisesRegex(ValueError, "row"):
+                    self.dialog.update_listwidget()
+                self.assertEqual(widget.setUpdatesEnabled.call_args_list, [call(False), call(enabled)])
+
+    def test_over_limit_warning_is_compact_and_clears_after_filtering(self):
+        d = self.dialog
+        d.label_not_all_shown = Mock()
+        d.max_items = 750
+        d.matched_items_in_list_widget = list(range(751))
+        d.maybe_show_warning_about_hidden_tags()
+        d.label_not_all_shown.setText.assert_called_once_with("Showing 750 of 751 matches")
+        d.label_not_all_shown.setVisible.assert_called_with(True)
+        d.matched_items_in_list_widget.pop()
+        d.maybe_show_warning_about_hidden_tags()
+        d.label_not_all_shown.setVisible.assert_called_with(False)

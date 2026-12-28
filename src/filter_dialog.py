@@ -53,6 +53,7 @@ from aqt.qt import (
     QEvent,
     QGuiApplication,
     QTimer,
+    QTextBrowser,
     QHBoxLayout,
     QKeySequence,
     QLabel,
@@ -190,7 +191,7 @@ class FilterDialog(QDialog):
             self.input_line.setInputMethodHints(
                 self.input_line.inputMethodHints() | Qt.InputMethodHint.ImhNoAutoUppercase
             )
-        if self.info_text_top:
+        if self.info_text_top and not self.is_mobile:
             self.info_box = QLabel()
             self.info_box.setWordWrap(True)
             self.info_box.setText(self.info_text_top)
@@ -205,28 +206,36 @@ class FilterDialog(QDialog):
         ):
             self.list_widget.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         if gc(["filter dialog", "filter dialog: highlight matches in list"]):
-            self._delegate = HighlightDelegate(self.list_widget)
+            self._delegate = HighlightDelegate(self.list_widget, mobile=self.is_mobile)
             self.list_widget.setItemDelegate(self._delegate)
+        if self.is_mobile:
+            self._configure_mobile_list()
         for i in range(self.max_items):
             self.list_widget.insertItem(i, "")
-        if self.info_text_top:
-            vlay.addWidget(self.info_box)
-        vlay.addWidget(self.input_line)
-        vlay.addWidget(self.list_widget)
-
-        self.label_not_all_shown = QLabel()
-        vlay.addWidget(self.label_not_all_shown)
-
+        instructions = ""
         if gc(["filter dialog", "filter dialog: show info text about endwith/exclude/start char at bottom"]):
-            self.info_box_bottom = QLabel()
-            self.info_box_bottom.setWordWrap(True)
-            text = (
+            instructions = (
                 f"""{gc(["filter dialog", "filter dialog: startswith character (max one char)"], "^")} match at beginning of line (e.g. <i>^AK</i>); """
                 f"""{gc(["filter dialog", "filter dialog: endswith character(s)"], "$$")} match at end of line (e.g. <i>end$$</i>); """
                 f"""{gc(["filter dialog", "filter dialog: exclude character (max one char)"], "~")} exclude this (e.g. <i>~exclude</i>);"""
                 "<br>In the addon config you can adjust these characters and hide this info text."
             )
-            self.info_box_bottom.setText(text)
+        if self.is_mobile:
+            self._add_mobile_input(vlay, instructions)
+        else:
+            if self.info_text_top:
+                vlay.addWidget(self.info_box)
+            vlay.addWidget(self.input_line)
+        vlay.addWidget(self.list_widget)
+
+        self.label_not_all_shown = QLabel()
+        self.label_not_all_shown.setWordWrap(self.is_mobile)
+        vlay.addWidget(self.label_not_all_shown)
+
+        if instructions and not self.is_mobile:
+            self.info_box_bottom = QLabel()
+            self.info_box_bottom.setWordWrap(True)
+            self.info_box_bottom.setText(instructions)
             vlay.addWidget(self.info_box_bottom)
 
         self.cb_star = QCheckBox("append *")
@@ -263,16 +272,19 @@ class FilterDialog(QDialog):
 
         if self.check_star:
             self.cb_star.setChecked(True)
-        button_box = QHBoxLayout()
-        button_box.addWidget(self.button_run_search_on_exit)
-        button_box.addStretch(1)
-        button_box.addWidget(self.cb_star)
-        if self.show_prepend_minus_button:
-            button_box.addWidget(self.cb_neg)
-        button_box.addWidget(self.button_ok)
-        button_box.addWidget(self.button_return_only_input_line)
-        button_box.addWidget(self.button_cancel)
-        vlay.addLayout(button_box)
+        if self.is_mobile:
+            self._add_mobile_controls(vlay)
+        else:
+            button_box = QHBoxLayout()
+            button_box.addWidget(self.button_run_search_on_exit)
+            button_box.addStretch(1)
+            button_box.addWidget(self.cb_star)
+            if self.show_prepend_minus_button:
+                button_box.addWidget(self.cb_neg)
+            button_box.addWidget(self.button_ok)
+            button_box.addWidget(self.button_return_only_input_line)
+            button_box.addWidget(self.button_cancel)
+            vlay.addLayout(button_box)
 
         self.update_listwidget()
         self.setLayout(vlay)
@@ -293,6 +305,57 @@ class FilterDialog(QDialog):
         if not self.is_mobile:
             self.input_line.setFocus()
         self.maybe_show_warning_about_hidden_tags()
+
+    def _configure_mobile_list(self):
+        self.list_widget.setStyleSheet("QListWidget::item { min-height: 36px; padding: 0 10px; }")
+        self.list_widget.setUniformItemSizes(not any("\n" in str(key) for key in self.keys))
+
+    def _add_mobile_input(self, layout, instructions):
+        row = QHBoxLayout()
+        row.addWidget(self.input_line, 1)
+        layout.addLayout(row)
+        help_text = "<br>".join(part for part in (self.info_text_top, instructions) if part)
+        if help_text:
+            self.info_box = QTextBrowser(self)
+            self.info_box.setHtml(help_text)
+            self.info_box.setMaximumHeight(110)
+            self.info_box.hide()
+            self.help_toggle = QPushButton("? Help", self)
+            self.help_toggle.setAutoDefault(False)
+            self.help_toggle.setCheckable(True)
+            self.help_toggle.toggled.connect(self.info_box.setVisible)
+            row.addWidget(self.help_toggle)
+            layout.addWidget(self.info_box)
+
+    def _add_mobile_controls(self, layout):
+        toggles = QHBoxLayout()
+        toggles.setSpacing(4)
+        for widget, label, visible in (
+            (self.button_run_search_on_exit, "Auto-search", self.show_run_search_on_exit),
+            (self.cb_neg, "Negate (-)", self.show_prepend_minus_button),
+            (self.cb_star, "Add *", self.show_star),
+        ):
+            if visible:
+                widget.setText(label)
+                toggles.addWidget(widget)
+        # Some mobile themes use wide checkbox indicators or large default fonts.
+        if sum(toggles.itemAt(i).widget().sizeHint().width() for i in range(toggles.count())) > 280:
+            self.button_run_search_on_exit.setText("Auto")
+            self.cb_neg.setText("Negate")
+        if toggles.count():
+            layout.addLayout(toggles)
+
+        buttons = QHBoxLayout()
+        self.button_return_only_input_line.setText("Text only")
+        self.button_ok.setDefault(True)
+        for button in (self.button_cancel, self.button_return_only_input_line, self.button_ok):
+            if button is self.button_return_only_input_line and not self.show_star:
+                continue
+            button.setMinimumHeight(40)
+            buttons.addWidget(button)
+        if sum(buttons.itemAt(i).widget().sizeHint().width() for i in range(buttons.count())) > 278:
+            self.button_return_only_input_line.setText("Text")
+        layout.addLayout(buttons)
 
     def _save_geom(self):
         if not self.is_mobile:
@@ -376,6 +439,17 @@ class FilterDialog(QDialog):
         QDialog.accept(self)
 
     def update_listwidget(self):
+        if not self.is_mobile:
+            self._refresh_items()
+            return
+        previous = self.list_widget.updatesEnabled()
+        self.list_widget.setUpdatesEnabled(False)
+        try:
+            self._refresh_items()
+        finally:
+            self.list_widget.setUpdatesEnabled(previous)
+
+    def _refresh_items(self):
         for i in range(self.max_items):
             item = self.list_widget.item(i)
             if i < len(self.matched_items_in_list_widget):
@@ -396,6 +470,8 @@ class FilterDialog(QDialog):
     def maybe_show_warning_about_hidden_tags(self):
         if len(self.matched_items_in_list_widget) > self.max_items:
             text = f"""only showing {self.max_items} of {len(self.matched_items_in_list_widget)} matching entries. Type in more characters to narrow down the search"""
+            if self.is_mobile:
+                text = f"Showing {self.max_items} of {len(self.matched_items_in_list_widget)} matches"
             self.label_not_all_shown.setText(text)
             self.label_not_all_shown.setVisible(True)
         else:
