@@ -1,6 +1,6 @@
 from anki.hooks import wrap
 
-from .onTextChange import onSearchEditTextChange
+from .onTextChange import handle_line_edit_change
 
 
 # TODO setup shortcuts
@@ -19,22 +19,9 @@ FilteredDeckConfigDialog._initial_dialog_setup = wrap(FilteredDeckConfigDialog._
 
 
 def onDynSetupSearchEditTextChange(self, arg):
-    # self is filtered_deck.FilteredDeckConfigDialog
-    le = self.sender()  # https://stackoverflow.com/a/33981172
-    pos = le.cursorPosition()
-    newtext, newpos, triggersearch = onSearchEditTextChange(
-        parent=self,
-        move_dialog_in_browser=False,
-        include_filtered_in_deck=False,
-        input_text=le.text(),
-        cursorpos=pos,
-    )
-    if newtext is None:
-        return
-    else:
-        le.setText(newtext)
-        if newpos:
-            le.setCursorPosition(newpos)
+    le = self.sender()  # sender() only exists while handling the signal
+    if le is not None:
+        handle_line_edit_change(self, le)
 
 
 FilteredDeckConfigDialog.onDynSetupSearchEditTextChange = onDynSetupSearchEditTextChange

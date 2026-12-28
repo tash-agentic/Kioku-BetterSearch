@@ -3,6 +3,8 @@ import os
 from aqt import mw
 from aqt.utils import showInfo
 
+from .filter_logic import backfill_missing_nested_keys
+
 
 def get_default_conf_for_this_addon(addon_folder_name):
     addon = mw.addonManager.addonFromModule(addon_folder_name)
@@ -116,16 +118,20 @@ def maybe_update_config():
     if not old_conf:
         return
 
-    if all([isinstance(val, dict) for val in old_conf.values()]):
-        # then the new config is already used: fresh install or already updated ...
-        return
-
-
     # since 3.9 __file__ is always an abspath, see
     # https://stackoverflow.com/questions/7116889/is-module-file-attribute-absolute-or-relative
     addon_folder_name = os.path.basename(os.path.dirname(__file__))
-    new_conf = get_default_conf_for_this_addon(addon_folder_name)
+    default_conf = get_default_conf_for_this_addon(addon_folder_name)
+    if not isinstance(default_conf, dict):
+        return
 
+    if all(isinstance(val, dict) for val in old_conf.values()):
+        new_conf, changed = backfill_missing_nested_keys(old_conf, default_conf)
+        if changed:
+            mw.addonManager.writeConfig(__name__, new_conf)
+        return
+
+    new_conf = default_conf
     for old_key, new_key in old_conf_up_to_202303_to_new_conf_dict.items():
         old_val = old_conf.get(old_key)
         if old_val:
