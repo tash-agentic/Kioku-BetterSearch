@@ -1,4 +1,4 @@
-# Feature Brief & Architectural Proposal: Kioku (iPhone/iOS) Compatibility for BetterSearch
+# Kioku BetterSearch for iPhone — Original compatibility proposal
 
 - **Target Repository:** `tash-agentic/Kioku-BetterSearch` (default branch: `master`)
 - **Status:** Proposal / Pre-Spec — open for architectural exploration, pushback, and refinement
@@ -6,7 +6,7 @@
 
 ## 1. Goal
 
-Make our fork of **BetterSearch** work reliably on **Kioku for iPhone (iOS)** while keeping **Desktop Anki (Windows/macOS/Linux)** 100% intact—and setting up a clean foundation so future enhancements can make the fork better than upstream on both platforms.
+Make **Kioku BetterSearch**, our fork of BetterSearch, work reliably on **Kioku for iPhone (iOS)** while keeping **Desktop Anki (Windows/macOS/Linux)** 100% intact—and setting up a clean foundation so future enhancements can make the fork better than upstream on both platforms.
 
 **Step 1 priority:** Fix the broken keyboard typing inside `FilterDialog` on Kioku iOS so typing to narrow down long lists of cards, tags, decks, note types, and fields actually works. Polish mobile layout/ergonomics next, without regressing PC behavior.
 

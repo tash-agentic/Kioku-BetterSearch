@@ -5,6 +5,7 @@ from pprint import pprint as pp
 from aqt import mw
 from aqt.utils import tooltip
 
+from .. import ADDON_NAME
 from .gui_config_dialog import (
     ConfDialog,
 )
@@ -67,25 +68,12 @@ def gui_config_helper(
             # avoid getting the text "config.md" on top of the dialog ...
             text_right_side = ""
 
-    addon_name = ""
-    places_for_name = ["meta.json", "manifest.json"]
-    for file in places_for_name:
-        if not addon_name:
-            file_abs_path = os.path.join(addon_abs_path, file)
-            if os.path.isfile(file_abs_path):
-                with open(file_abs_path, encoding="utf8") as f:
-                    try:
-                        d = json.load(f)
-                    except json.JSONDecodeError as e:
-                        print(f"error while reading file {file}:\n    {e}")
-                    addon_name = d.get("name", "")
-
     d = ConfDialog(
         parent=mw,
-        addon_name="BetterSearch",
-        window_title=f"Anki: Add-on Config for '{addon_name}'",
+        addon_name=ADDON_NAME,
+        window_title=f"{ADDON_NAME} Settings",
         ankiwebview_for_right=ankiwebview_for_right,
-        context=f"{addon_name}Config",  # at the moment only used to remember the dialog size
+        context=f"{ADDON_NAME}Config",  # used to remember the dialog size
         text_above=text_above,
         text_below=text_below,
         text_right_side=text_right_side,

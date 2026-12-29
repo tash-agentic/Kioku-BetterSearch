@@ -1,22 +1,20 @@
-The main functionality of this addon is to show filter dialogs when you type "tag:", "deck:", "xx:" etc. To
-close such a dialog just press "Esc".
+# Kioku BetterSearch
 
-The Anking made two videos that among other things show older versions of 
-this addon. Though a few things have changed in my addon they're still a very useful introduction
-to my addon. Watch [Anki: Better Searching Tools](https://www.youtube.com/watch?v=PlcsNIsYc7k) 
-and [Anki: How to Find Cards and Tags in the Browser](https://www.youtube.com/watch?v=NHpl-j9pULU).
+Type `tag:`, `deck:`, `card:` or `note:` in the Browser to open a filter. Use `xx` or `all:` to search decks and tags together. Choose a result and tap **OK**, or use **Cancel** or **Esc** to leave the search unchanged.
 
-Most of the settings are not relevant for regular users. You'll find the settings mentioned in
-the Anking videos below in the sections "browser shortcuts" and "custom search operators for 
-custom filter dialogs" and "open filter dialog after typing these search operators".
+## Settings
 
-Override keys are no longer working in this version. Also some config options from old versions were removed. 
-I removed the functionality to just insert the current text from the filter dialog: Just use 
-Ctrl+A,Ctrl+C,Esc,Ctrl+V. I also removed the functionality to add a star at the end, just edit the 
-inserted string after closing the dialog. Those features were hardly used based on reports I got.
-Whether closing the dialog triggers a search can now only be set in the lower left of each filter
-dialog by using a checkbox.
+- **misc → mobile mode** defaults to **auto**. Choose **on** to preview the mobile controls on desktop or **off** to use the desktop dialogs.
+- **Auto-search** in a filter runs the search when you confirm. Leave it unchecked to keep editing.
+- **Browser shortcuts** and **custom search operators** control which keys and typed terms open each dialog.
 
-If you find a bug please notify me by posting in the [add-on support 
-thread in the official forum](https://forums.ankiweb.net/t/browser-search-box-quick-insert-tag-deck-notetype-official-thread/547). 
-If you post somewhere else (like a new thread, addon rating, etc.) I won't be notified and I will miss your report.
+## Updates
+
+Use **Tools → Add-ons → Install from file** with a new [Kioku BetterSearch](https://github.com/tash-agentic/Kioku-BetterSearch) package. The original BetterSearch listing on AnkiWeb belongs to a separate add-on.
+
+## Background
+
+TheAnKing's videos demonstrate earlier versions of the original add-on. Some controls have changed.
+
+- [Anki: Better Searching Tools](https://www.youtube.com/watch?v=PlcsNIsYc7k)
+- [Anki: How to Find Cards and Tags in the Browser](https://www.youtube.com/watch?v=NHpl-j9pULU)

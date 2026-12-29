@@ -25,6 +25,7 @@ from aqt.utils import (
     tooltip,
 )
 
+from . import ADDON_NAME
 from .button_helper import (
     button_helper,
     text_change_helper,
@@ -83,7 +84,7 @@ class SearchBox(QDialog):
         self.form.pte.moveCursor(QTextCursor.MoveOperation.End)
 
     def setupUI(self):
-        self.setWindowTitle("Anki: Search Term Multiline Window")
+        self.setWindowTitle(f"Multiline Search — {ADDON_NAME}")
         if not self.is_mobile:
             self.resize(800, 350)
             restoreGeom(self, searchbox_geom_name)
@@ -288,7 +289,7 @@ class SearchBox(QDialog):
             parent=self if self.is_mobile else self.parent,
             parent_is_browser=True,
             values_as_list_or_dict=processed_list,
-            windowtitle="Filter Anki Browser Search History",
+            windowtitle="Search History",
             adjPos=False,
             show_star=False,
             check_star=False,

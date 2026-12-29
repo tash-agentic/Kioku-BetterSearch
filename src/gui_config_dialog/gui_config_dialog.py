@@ -45,6 +45,7 @@ from aqt.utils import (
 
 from aqt.webview import AnkiWebView, AnkiWebViewKind
 
+from .. import ADDON_NAME
 from .auto_resizing_text_widget import AutoResizingTextEdit, AutoResizingTextBrowser
 from .collapsible_section_for_qwidget import CollapsibleSection
 
@@ -85,11 +86,11 @@ def export_config_to_file(parent, addon_name, conf):
     cur_time_string = CurrentDT.strftime("%Y-%m-%dT%H-%M-%S")
     save_path = getSaveFile(
         parent=parent,
-        title="Export Config of AnkiAddon %s" % addon_name,  # windowtitle
-        dir_description="addon_config_save__bettersearch",  # used to remember last user choice
+        title=f"Export {addon_name} Settings",
+        dir_description="addon_config_save__kioku_bettersearch",
         key="config as json",
         ext="json",
-        fname="Anki_AddonConfig__BetterSearch__%s.json" % cur_time_string,
+        fname=f"{addon_name} Settings {cur_time_string}.json",
     )
     if not save_path:
         return
@@ -608,7 +609,7 @@ sample_conf = {
     "text_left_side": "sdkfljasklö dkjlsfd kjlsfkjlk kjas kjlösksa kjlös kjls djkl öjklösa jklöjköl jköl jklösa jklö jklösa öjkla jklöa jklöa jkösa jklösa jklös jklös jklösa jklsa jklöa jklsa jklsa jkl jklö jköl as jklösa jklösa jklösa jklösa jklöa jkölsa jklöa jklsa j jkljkl a jksjkls jklöa jkla jkla jkls jkls jkla jkls jklös jk sasa j kl",
     "about_text": "asdfasdfasdfasdf asdfasdf asdf asdf asdf asdf asfd",
     "context": "test",
-    "addon_name": "BetterSearch",
+    "addon_name": ADDON_NAME,
     "default_conf_list": [],
     "nested_dialog_conf_list": [
         [

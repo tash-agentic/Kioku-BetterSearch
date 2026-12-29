@@ -42,16 +42,21 @@ def wcs(key, new_val, addnew=False):
                 return True
 
 
+from . import ADDON_NAME
 from .gui_config_dialog import gui_config_helper
 
 
-text_about_in_more = """Credits:
+text_about_in_more = f"""{ADDON_NAME}
 
-This add-on was made by ijgnd. I've used some code made by other people:
+Independent fork maintained by tash-agentic.
+Original BetterSearch add-on by ijgnd.
+https://github.com/tash-agentic/Kioku-BetterSearch
+
+Credits
 
 The filter dialog is made of source code in the files filter_dialog.py and split_string.py. Most of
 the code inside these files was originally made by Rene Schallner for his 
-https://github.com/renerocksai/sublimeless_zk. I made some changes to these files. For details
+https://github.com/renerocksai/sublimeless_zk. For details
 see the top of the two aforementioned files. These files are licensed as GPLv3.
 
 The code from highlight_delegate.py is adopted from https://stackoverflow.com/a/53357083 (Copyright (c): 2018 eyllanesc, CC BY-SA 4.0)
