@@ -68,6 +68,7 @@ from aqt.qt import (
 )
 from aqt.utils import tooltip, restoreGeom, saveGeom
 
+from . import ADDON_NAME
 from .config import gc, wcs
 from .filter_logic import compose_preedit_text, process_search_string_withStart, split_search_terms_withStart
 from .platform_utils import is_mobile_mode
@@ -160,8 +161,7 @@ class FilterDialog(QDialog):
         self.multi_selection_enabled = multi_selection_enabled
         self.tooltip_after_exit_for_parent = ""
         self.setObjectName("FilterDialog")
-        if windowtitle:
-            self.setWindowTitle(windowtitle)
+        self.setWindowTitle(f"{windowtitle} — {ADDON_NAME}" if windowtitle else ADDON_NAME)
         if isinstance(values_as_list_or_dict, dict):
             self.dict = values_as_list_or_dict
             self.keys = sorted(self.dict.keys()) if sort_vals else list(self.dict.keys())
@@ -486,7 +486,7 @@ class FilterDialog(QDialog):
             and self.context == "tag"
             and gc(["filter dialog", "filter dialog for tags: exit on typing re:"])
         ):
-            msg = "re: directly exists the tag filter dialog. If you don't want this adjust the BetterSearch settings"
+            msg = f"Typing re: closes the tag filter. You can change this in {ADDON_NAME} settings."
             self.tooltip_after_exit_for_parent = msg
             self.sel_keys_list = ["re:"] if self.is_mobile else "re:"
             self.addstar = False

@@ -1,4 +1,4 @@
-# Spec: Kioku (iOS) Compatibility for BetterSearch
+# Kioku BetterSearch for iOS
 
 - **Repository:** `tash-agentic/Kioku-BetterSearch` (default branch: `master`)
 - **Proposal Reference:** `docs/kioku_bettersearch_mobile_compatibility_proposal.md`
@@ -160,11 +160,18 @@ Make `tash-agentic/Kioku-BetterSearch` work smoothly on **Kioku for iPhone (iOS,
 
 ---
 
+## Independent add-on identity
+
+The original build used the numeric AnkiWeb package for BetterSearch. Anki selects updates by the installed folder name. Keep the package stable as `kioku_bettersearch` and display **Kioku BetterSearch** in the installer, Browser, dialogs, settings and exports. Link to the fork and keep the upstream ID only in the manifest's conflicts list. Preserve original author and license credits.
+
+Verify clean installation and installation alongside the old copy in a temporary add-ons folder. The fork must have no AnkiWeb ID. A disabled old copy may still be offered updates until the user removes it. Reinstalling the fork must preserve its own settings. Do not change the global updater or copy, delete or edit the old add-on's preferences.
+
 ## Files in Scope
 
 - **PR 1:** `spec.md`, `docs/kioku_bettersearch_mobile_compatibility_proposal.md`, `src/__init__.py`, `src/platform_utils.py`, `src/filter_logic.py`, `src/filter_dialog.py`, `src/ui_browser_modify_searchEdit.py`, `src/ui_filtered_decks_dialog.py`, `src/onTextChange.py`, `src/config.json`, `src/config.schema.json`, `src/config.py`, `src/config_update.py`, `tests/test_mobile_filter.py`
 - **PR 2:** `spec.md`, `src/filter_dialog.py`, `src/highlight_delegate.py`, `tests/test_mobile_filter.py`
 - **PR 3:** `spec.md`, `src/dialog__multi_line.py`, `src/dialog__date.py`, `src/ui_browser.py`, `src/button_helper.py`, `src/onTextChange.py`, `src/filter_logic.py`, `src/ui_browser_ComboReplacer.py`, `tests/test_mobile_filter.py`
+- **Independent identity** — `README.md`, `ankiweb.html`, `spec.md`, `docs/kioku_bettersearch_mobile_compatibility_proposal.md`, `src/manifest.json`, `src/__init__.py`, `src/config.md`, `src/config.py`, `src/config.schema.json`, `src/config_update.py`, `src/gui_config_dialog/__init__.py`, `src/gui_config_dialog/gui_config_dialog.py`, `src/ui_browser.py`, `src/help_text.py`, `src/dialog__help.py`, `src/dialog__date.py`, `src/dialog__multi_line.py`, `src/filter_dialog.py`, `src/onTextChange.py`, `tests/test_addon_identity.py`.
 
 ---
 

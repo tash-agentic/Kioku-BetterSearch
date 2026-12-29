@@ -21,6 +21,7 @@ from aqt.utils import (
     tooltip,
 )
 
+from . import ADDON_NAME
 from .config import gc, on_settings
 from .dialog__date import get_date_range_string, open_date_range_dialog_async
 from .onTextChange import blocked_signals, open_child_dialog, release_input, restore_input, window_visible
@@ -118,7 +119,7 @@ def search_history_helper(browser):
         parent=browser,
         parent_is_browser=True,
         values_as_list_or_dict=processed_list,
-        windowtitle="Filter Anki Browser Search History",
+        windowtitle="Search History",
         adjPos=False,
         show_star=False,
         check_star=False,
@@ -159,7 +160,7 @@ def setup_browser_menu(self):
     self.help_dialog = None
 
     # self is browser
-    bs_menu = getMenu(self, "&BetterSearch")
+    bs_menu = getMenu(self, "Kioku &BetterSearch")  # Keep the Alt+B mnemonic.
     if not hasattr(self, "menuView"):
         self.menuBettersearch = bs_menu
     cut1 = gc(["browser shortcuts", "Multiline Dialog: shortcut: open window"])
@@ -176,7 +177,7 @@ def setup_browser_menu(self):
         qconnect(self.CutFilterDialogAlternative.activated, lambda b=self: open_multiline_searchwindow(b))
 
     self.BeSeAction = QAction(self)
-    self.BeSeAction.setText("BetterSearch")
+    self.BeSeAction.setText(ADDON_NAME)
     if cut1:
         self.BeSeAction.setToolTip(cut1)
     self.BeSeAction.triggered.connect(lambda _, b=self: open_multiline_searchwindow(b))

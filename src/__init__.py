@@ -1,5 +1,5 @@
 """
-Add-on for Anki
+Kioku BetterSearch, an independent fork of BetterSearch for Anki
 Copyright (c): 2020- ijgnd
                Ankitects Pty Ltd and contributors (filter_button.py)
                lovac42 (toolbar.py)
@@ -112,6 +112,8 @@ in gui_config_dialog/collapsible_section_for_qwidget. The original copyright and
     You should have received a copy of the GNU General Public License
     along with Elypson/qt-collapsible-section. If not, see <http:#www.gnu.org/licenses/>.
 """
+
+ADDON_NAME = "Kioku BetterSearch"
 
 try:
     from aqt import mw

@@ -124,7 +124,7 @@ def _note_dialogs(parent, col, term, before, after, chars_to_del, prefixed_with_
                  "only if the note has multiple cards/card templates.")
     all_notes = "--All Note Types--"
     first = yield from _note_selection(
-        parent, [all_notes] + col.models.allNames(), "Anki: Step 1: Select Note Type to search",
+        parent, [all_notes] + col.models.allNames(), "Step 1 of 2 · Note Type",
         f"<span>In a first step select the note type to search. After this you'll see a dialog "
         f"to narrow by {remaining}</span>", "note:", True, prefixed_with_minus, "note", all_notes,
     )
@@ -141,7 +141,7 @@ def _note_dialogs(parent, col, term, before, after, chars_to_del, prefixed_with_
         if not nt or len(fields) > 1:
             second = yield from _note_selection(
                 parent, [all_cards] + fields if nt else fields,
-                "Anki: Step 2: Select Field Name to search",
+                "Step 2 of 2 · Field",
                 'Select a field name. After closing this dialog, replace the text between '
                 'the stars in "fieldname:**" to limit the search.',
                 "", False, model_neg, "field", all_cards if nt else None,
@@ -160,7 +160,7 @@ def _note_dialogs(parent, col, term, before, after, chars_to_del, prefixed_with_
         else:
             cards = cardnames(col)
         second = yield from _note_selection(
-            parent, cards, "Anki: Step 2: Select Card Type to search",
+            parent, cards, "Step 2 of 2 · Card Type",
             "After having selected the note types to search now select the card template/type/name you want to search.",
             "card:", not nt, model_neg, "card", all_cards,
         )
@@ -401,7 +401,7 @@ def _search_steps(
             "values_for_filter_dialog": tags(col, True) + decknames(col, include_filtered_in_deck, True),
             "surround_with_quotes": True,
             "infotext": False,
-            "windowtitle": "Anki: Select from decks and tags",
+            "windowtitle": "Decks and Tags",
             "show_prepend_minus_button": True,
             "check_prepend_minus_button": prefixed_with_minus,
             "show_star": False,  # deck: and tag: also match subdecks, * only needed for exclusion: -deck:xyz::*
@@ -426,7 +426,7 @@ which doesn't limit your search. You must put your search term between the "**".
             "values_for_filter_dialog": fieldnames(col),
             "surround_with_quotes": True,
             "infotext": field_infotext + details_about_searching_fields,
-            "windowtitle": "Anki: Select field to search",
+            "windowtitle": "Select Field",
             "show_prepend_minus_button": True,
             "check_prepend_minus_button": prefixed_with_minus,
             "show_star": True,
@@ -447,7 +447,7 @@ which doesn't limit your search. You must put your search term between the "**".
             "values_for_filter_dialog": props(),
             "surround_with_quotes": False,
             "infotext": it,
-            "windowtitle": "Anki: Select properties to search",
+            "windowtitle": "Card Properties",
             "show_prepend_minus_button": True,
             "check_prepend_minus_button": prefixed_with_minus,
             "show_star": False,
@@ -468,7 +468,7 @@ which doesn't limit your search. You must put your search term between the "**".
             "values_for_filter_dialog": is_values_with_explanations() if expl else is_values(),
             "surround_with_quotes": False,
             "infotext": False,
-            "windowtitle": "Anki: Search by Card State",
+            "windowtitle": "Card State",
             "show_prepend_minus_button": True,
             "check_prepend_minus_button": prefixed_with_minus,
             "show_star": False,
@@ -496,7 +496,7 @@ which doesn't limit your search. You must put your search term between the "**".
             },
             "surround_with_quotes": False,
             "infotext": False,
-            "windowtitle": "Anki: Search by Flag",
+            "windowtitle": "Flag",
             "show_prepend_minus_button": True,
             "check_prepend_minus_button": prefixed_with_minus,
             "show_star": False,
@@ -517,7 +517,7 @@ which doesn't limit your search. You must put your search term between the "**".
             "values_for_filter_dialog": tags(col),
             "surround_with_quotes": False,
             "infotext": False,
-            "windowtitle": "Anki: Select tag to search",
+            "windowtitle": "Select Tag",
             "show_prepend_minus_button": True,
             "check_prepend_minus_button": prefixed_with_minus,
             "show_star": False,  # since at least 2.1.50 searching for tag:aa also matches tag:aa:bb etc.
@@ -538,7 +538,7 @@ which doesn't limit your search. You must put your search term between the "**".
             "values_for_filter_dialog": col.models.allNames(),
             "surround_with_quotes": True,
             "infotext": False,
-            "windowtitle": "Anki: Select Note Type to search",
+            "windowtitle": "Select Note Type",
             "show_prepend_minus_button": True,
             "check_prepend_minus_button": prefixed_with_minus,
             "show_star": False,
@@ -558,7 +558,7 @@ which doesn't limit your search. You must put your search term between the "**".
             "values_for_filter_dialog": cardnames(col),
             "surround_with_quotes": True,
             "infotext": False,
-            "windowtitle": "Anki: Select Card (Type) Name to search",
+            "windowtitle": "Select Card Type",
             "show_prepend_minus_button": True,
             "check_prepend_minus_button": prefixed_with_minus,
             "show_star": False,
@@ -585,7 +585,7 @@ which doesn't limit your search. You must put your search term between the "**".
             "values_for_filter_dialog": cardnames_modelname_dict(),
             "surround_with_quotes": True,
             "infotext": False,
-            "windowtitle": "Anki: Select Card (Type) Name from selected Note Type",
+            "windowtitle": "Card Type from Note Type",
             # doesn't really make sense, so I also remove a preceeding - ???
             "show_prepend_minus_button": False,
             "check_prepend_minus_button": prefixed_with_minus,
@@ -619,7 +619,7 @@ which doesn't limit your search. You must put your search term between the "**".
             "values_for_filter_dialog": fieldnames_modelname_dict(),
             "surround_with_quotes": True,
             "infotext": ffn_infotext + details_about_searching_fields,
-            "windowtitle": "Anki: Select Field to search from selected Note Type",
+            "windowtitle": "Field from Note Type",
             "show_prepend_minus_button": False,
             "check_prepend_minus_button": prefixed_with_minus,
             "show_star": False,
@@ -639,7 +639,7 @@ which doesn't limit your search. You must put your search term between the "**".
             "values_for_filter_dialog": decknames(col, include_filtered_in_deck),
             "surround_with_quotes": True,
             "infotext": False,
-            "windowtitle": "Anki: Select Deck to search",
+            "windowtitle": "Select Deck",
             "show_prepend_minus_button": True,
             "check_prepend_minus_button": prefixed_with_minus,
             "show_star": False,  # deck also match subdecks, * only needed for exclusion: -deck:xyz::*
@@ -883,7 +883,6 @@ def handle_line_edit_change(parent, le, browser=False):
 
 
 if not in_full_anki_with_gui:
-    # if not __name__.startswith("1052724801"):
     # if __name__ == "__main__" doesn't work with relative imports outside of a module
     # To run this code/file outside of anki:
     #     1. set cwd to addon repo

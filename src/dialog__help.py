@@ -13,6 +13,7 @@ from aqt.utils import (
 from aqt.theme import theme_manager
 from aqt.webview import AnkiWebView
 
+from . import ADDON_NAME
 from .help_text import helptext
 
 
@@ -181,7 +182,7 @@ class MiniHelpSearch(QDialog):
         # P: on MacOS it's behind. "self.raise_()" doesn't help
 
     def setup_ui(self):
-        self.setWindowTitle("Anki - Search Cheatsheet")
+        self.setWindowTitle(f"Search Cheatsheet — {ADDON_NAME}")
         self.vbox = QVBoxLayout()
         self.vbox.setContentsMargins(0, 0, 0, 0)
 

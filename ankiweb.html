@@ -1,52 +1,29 @@
-This add-on used to be named <b>Browser Search Box: Quick Insert Tag, Deck, Notetype</b>.
-<b>Check out these <a href="https://www.ankingmed.com" rel="nofollow">TheAnKing</a> Videos: <a href="https://www.youtube.com/watch?v=PlcsNIsYc7k" rel="nofollow">Anki: Better Searching Tools</a> and <a href="https://www.youtube.com/watch?v=NHpl-j9pULU" rel="nofollow">Anki: How to Find Cards and Tags in the Browser</a>
-</b>.<img src="https://raw.githubusercontent.com/ijgnd/anki__browser_search__quick_insert_tag_deck_notetype/master/screenshots/quick_insert_white.gif">
-This add-on offers multiple search-related enhancements.
+<h1>Kioku BetterSearch</h1>
+<p>Kioku BetterSearch is an independent fork of BetterSearch by ijgnd. For installation, updates and migration from the original add-on, see <a href="https://github.com/tash-agentic/Kioku-BetterSearch">Kioku BetterSearch on GitHub</a>. Install the fork from its <code>.ankiaddon</code> file.</p>
 
-<b>1. additional filter dialogs</b>
-With this add-on when you type "tag:", "deck:", "note:", or "card:", etc. into the browser search bar a dialog opens that allows you to filter and insert a matching tag, deck, notetype, cardtype, etc. into the search bar. See the gif above.
+<h2>Search filters</h2>
+<p>Type <code>tag:</code>, <code>deck:</code>, <code>note:</code> or <code>card:</code> in the Browser to filter available choices. Use <code>xx</code> or <code>all:</code> to find tags and decks together. The filters also work in the filtered deck editor.</p>
+<p>Use <code>cfn:</code> to select a card type with its note type, or <code>ffn:</code> to select a field with its note type. On a keyboard, use the arrow keys to navigate, Enter to select and Esc to cancel.</p>
+<img src="screenshots/bettersearch__quick_insert_white.gif" alt="Filtering the available search choices in the desktop Browser">
 
-<b>2. extra dialog to narrow your search by date added/rated/edited</b>
-There's also a custom dialog to make it easier to narrow your searches by date. In Anki you can limit your search by "date added" and "date rated" and since 2.1.28 by "date edited". But you can only search relative to today's date, e.g. to find cards rated on or after yesterday you would type in "rated:2". This gets less useful if you e.g. want so search for notes added during the first week of the semester which was from April, 15th to April, 19th ... For these cases this add-on offers a dialog where you can select absolute dates (like April, 15th) and the add-on will transform them so that Anki understands them. 
-<img src="https://raw.githubusercontent.com/ijgnd/anki__browser_search__quick_insert_tag_deck_notetype/master/screenshots/pick_dates.png">
+<h2>Dates, history and multiline search</h2>
+<p>Open the Kioku BetterSearch menu to select a date range, reuse a previous search or edit several terms on separate lines. The date picker converts calendar dates into relative Anki search terms.</p>
+<img src="screenshots/bettersearch__pick_dates.png" alt="Desktop date range picker">
+<p>See the <a href="https://github.com/tash-agentic/Kioku-BetterSearch/blob/master/src/config.md">settings guide</a> for mobile mode and search options.</p>
 
-For older Anki versions (2.1.40 from 2021-02 or older) you could also adjust the position in the of the search bar in the browser and which buttons were shown around it. Anki 2.1.41 removed all buttons around the searchbar so my functionality is not really needed anymore.
+<h2>Original add-on credits</h2>
+<p>TheAnKing helped with testing, ideas and a macOS fix. The original BetterSearch name was inspired by Glutanimate’s BetterTags.</p>
 
-<b># other add-ons</b>
-The add-on <a href="https://ankiweb.net/shared/info/1135507717" rel="nofollow">Extended Tag Add/Edit Dialog</a> lets you use filter dialogs (as shown in the first screencast on top of this page) to insert tags into a note in the editor (in the Add Window, at the bottom of the Browser or in the Edit Current window).
-
-<b># Details</b>
-For a full description read the info text on the right side of the add-on config dialog inside Anki. You can also view this config​.md file <a href="https://github.com/ijgnd/anki__BetterSearch/blob/master/src/config.md" rel="nofollow">here</a>. The config may contain settings that are no longer relevant on more recent Anki versions.
-
-The default shortcut to open the multi-line dialog is "Ctrl+t, s". You press "Ctrl+t", then release both keys and then press "s". On MacOS instead of "Ctrl+t" you use "Cmd+t". My mnemonic is "<i>t</i>o <i>s</i>earch".
-
-BetterSearch also adds some special filter dialogs:
-- If you type in "all:" or "xx"  a dialog opens that contains tags and decknames in one selection dialog. This might might be useful if you have many tags and many subdecks. This is inspired by the search on ankimobile.
-- if you type in "cfn:" a dialog opens where you can select a card of a certain note type so that you'll e.g. get <code>("card:Card 2" and "note:Basic (optional reversed card)")</code>. "cfn" stands for "card from note".
-- there's a similar "ffn" (field from note) dialog.
-
-There are also shortcuts that open the filter dialogs directly (that you can adjust in the config), e.g. "Ctrl+H, T" opens the tag filer dialog in the browser even if the focus is not in the search box. 
-
-By default a filter dialog that was opened by a shortcut runs the search. You can adjust this in the config and temporarily override this by pressing shift when you close the filter dialog. 
-
-In the dialog you can go down with the down arrow or Ctrl+N and go up with the up arrow or Ctrl+H or Ctrl+P.
-
-This addon also works in the "Create Filtered Decks" window.
-
-<b># acknowledgements</b>
-TheAnKing has helped with testing, ideas, and a fix for MacOS. The new name of this add-on was inspired by <a href="https://www.patreon.com/posts/bettertags-v1-0-33338657" rel="nofollow">glutanimate's great add-on BetterTags</a>.
-
-<b># bugs, feedback</b>
-Use this version at your own risk. Please do not use reviews for bug reports or support requests. Properly troubleshooting an issue through reviews is nearly impossible becauseformatting is limited and I can't reply multiple times. If you find a bug let me know  <a href="https://forums.ankiweb.net/t/browser-search-box-quick-insert-tag-deck-notetype-official-thread/547" rel="nofollow">in the official anki support forum</a> or on <a href="https://github.com/ijgnd/anki__browser_search__quick_insert_tag_deck_notetype/issues" rel="nofollow">github</a>.
-
-<b># Versions</b>
+<details>
+<summary>Upstream version history</summary>
+<div style="white-space: pre-line">
 - 2021-07-10 fix for 2.1.45
 - 2021-05-19 adjust for fastbar compatibility
 - 2021-05-18 first (experimental version) for 2.1.45+. Older versions of this add-on are not modified..
 - 2021-02-13 update for 2.1.41. Some features were removed because they depended on features in Anki that were removed from Anki 2.1.41 (e.g. the filter button), some code reorganization
 - 2020-10-25: note-field/note-card options: fix ValueError, use parentheses and quotes less often, move cursor back for note-field between **
 - 2020-09-13: fix for KeyError (github issue 14)
-- 2020-07-29: improve <a href="https://github.com/ijgnd/anki__BetterSearch/blob/master/src/config.md" rel="nofollow">config.md</a>
+- 2020-07-29: improve config.md
 - 2020-07-28: upload the version from 2020-07-25 for 2.1.26+ for Anki versions 2.1.22-25 which is the first release of the "major update" from 2020-07-23 for these anki versions
 - 2020-07-25 change default settings (and don't modify the search bar position in the browser), add a missing tooltip and shortcut
 - 2020-07-23 major update with a multi-line dialog, search terms are detected not only at the end of lines, new terms like field:, is:, prop:, option to move search bar down in the browser, ...
@@ -62,3 +39,5 @@ Use this version at your own risk. Please do not use reviews for bug reports or 
 - 2020-01-12 by default add '*' to inserted tags, adjustable in the config. Don't add '*' if ctrl was pressed when closing the dialog.
 - 2020-01-12 direct shortcuts, night mode compatibility, remembers dialog size
 - 2020-01-11 initial release
+</div>
+</details>

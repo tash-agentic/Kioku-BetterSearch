@@ -2,7 +2,7 @@ import datetime
 
 from .config import gc, wcs
 from .platform_utils import is_mobile_mode
-from . import in_full_anki_with_gui
+from . import ADDON_NAME, in_full_anki_with_gui
 
 if in_full_anki_with_gui:
     from aqt import mw
@@ -151,7 +151,7 @@ if in_full_anki_with_gui:
 
         def setupUI(self):
             self.form.qlabel_top.setText(toptext)
-            self.setWindowTitle("Anki: Pick Dates")
+            self.setWindowTitle(f"Pick Dates — {ADDON_NAME}")
             if self.is_mobile:
                 self._mobile_layout()
             else:

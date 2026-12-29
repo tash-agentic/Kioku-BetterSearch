@@ -1,3 +1,4 @@
+from . import ADDON_NAME
 from .config import gc
 
 
@@ -50,10 +51,10 @@ def help_string_for_actions_used():
     if gc(["custom search operators for custom filter dialogs", "date range dialog for rated: string"]):
         s = f'"{gc(["custom search operators for custom filter dialogs", "date range dialog for rated: string"])}": date range dialog for date rated'
         lines.append(s)
-    s = """
+    s = f"""
 <div style="font-size: 120%;">
 <b>
-BetterSearch Add-on: terms/keywords that open a filter dialog:
+{ADDON_NAME} search operators
 </b>
 </div>
 """

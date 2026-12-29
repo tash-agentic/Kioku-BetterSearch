@@ -3,6 +3,7 @@ import os
 from aqt import mw
 from aqt.utils import showInfo
 
+from . import ADDON_NAME
 from .filter_logic import backfill_missing_nested_keys
 
 
@@ -138,5 +139,4 @@ def maybe_update_config():
             update_nested_dict(new_conf, new_key, old_val)
 
     mw.addonManager.writeConfig(__name__, new_conf)
-    msg = "You've installed an update for the addon 'BetterSearch'. The config has changed. Check it."
-    showInfo(msg)
+    showInfo(f"{ADDON_NAME} updated your configuration. Please review the settings.")
