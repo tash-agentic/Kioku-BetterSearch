@@ -3,6 +3,13 @@
     "type": "object",
     "title": "Kioku BetterSearch",
     "properties": {
+        "updates": {
+            "type": "object",
+            "properties": {
+                "auto_update": {"type": "boolean", "default": true},
+                "update_channel": {"type": "string", "enum": ["stable", "dev"], "default": "stable"}
+            }
+        },
         "browser shortcuts": {
             "type": "object",
             "properties": {

@@ -82,6 +82,7 @@ explanations_dict = {
 # with tuples is simpler than a nested dict that mirrors your full conf
 # or reading from a config.schema.json
 allowed_values_dict = {
+    ("updates", "update_channel"): ["stable", "dev"],
     ("misc", "config dialog style"): ["GroupBoxes", "CollapsibleSections"],
     ("misc", "mobile mode"): ["auto", "on", "off"],
 }

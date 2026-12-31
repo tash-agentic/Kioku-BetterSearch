@@ -1,4 +1,8 @@
 {
+    "updates": {
+        "auto_update": true,
+        "update_channel": "stable"
+    },
     "browser shortcuts": {
         "Multiline Dialog: shortcut: open window": "Alt+t,s",
         "Multiline Dialog: shortcut: open window (alternative)": "Ctrl+Shift+H,s",
