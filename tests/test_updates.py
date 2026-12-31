@@ -65,6 +65,15 @@ class Updates(unittest.TestCase):
         self.assertEqual(u.installed(self.root), "v0.9.0")
         self.assertEqual((self.root / "meta.json").read_bytes(), self.meta)
 
+    def test_non_os_copy_failure_restores_installation(self):
+        tag = "v1.0.0"
+        data = build(tag, self.base).read_bytes()
+        (self.root / "user_files").mkdir()
+        with patch.object(u.shutil, "copytree", side_effect=RecursionError), self.assertRaises(RecursionError):
+            u.install(self.root, data, tag)
+        self.assertEqual(u.installed(self.root), "v0.9.0")
+        self.assertEqual((self.root / "meta.json").read_bytes(), self.meta)
+
     def test_bad_paths(self):
         for name in ("../x", "meta.json", "C:/test", "user_files/x", "x\\test.py"):
             buf = io.BytesIO()

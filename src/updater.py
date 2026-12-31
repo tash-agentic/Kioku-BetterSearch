@@ -112,7 +112,7 @@ def install(root, data, tag):
                     else:
                         shutil.copy2(source, new / name)
             new.rename(root)
-        except OSError:
+        except Exception:
             try:
                 old.rename(root)
             except OSError:
