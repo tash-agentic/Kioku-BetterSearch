@@ -2,7 +2,6 @@
 import hashlib
 import io
 import json
-import os
 from pathlib import Path
 import re
 import shutil
@@ -70,8 +69,8 @@ def unpack(data, dest, tag):
             raise ValueError("oversized archive")
         for entry in archive.infolist():
             name = entry.filename
-            if (not re.fullmatch(r"(?:gui_config_dialog/)?[a-zA-Z0-9_]+(?:\.py|\.css)?|config(?:\.schema)?\.json|config\.md|manifest\.json|version\.txt", name)
-                    or name.lower() in seen or getattr(os.path, "isreserved", lambda path: False)(name)):
+            if (not re.fullmatch(r"(?:gui_config_dialog/)?[a-zA-Z0-9_-]+(?:\.py|\.css)?|config(?:\.schema)?\.json|config\.md|manifest\.json|version\.txt", name)
+                    or name.lower() in seen or re.search(r"(?i)(^|/)(con|nul|prn|aux|com[0-9]|lpt[0-9])($|\.)", name)):
                 raise ValueError("invalid archive path")
             seen.add(name.lower())
             target = dest / name
