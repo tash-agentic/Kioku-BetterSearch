@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 from zipfile import ZipFile
 
 from src import updater as u
@@ -21,6 +21,20 @@ class Updates(unittest.TestCase):
         (self.root / "version.txt").write_text("0.9.0")
         self.meta = b'{"config":{"updates":{"update_channel":"dev"}}}'
         (self.root / "meta.json").write_bytes(self.meta)
+
+    def test_malformed_settings_use_stable_for_startup_and_menu(self):
+        mw = Mock(taskman=None)
+        for config in ({"updates": None}, {"updates": "broken"}, ["invalid"]):
+            with self.subTest(config=config), patch.object(u.threading, "Thread") as worker:
+                mw.addonManager.getConfig.return_value = config
+                u.start(mw)
+                menu_callback = mw.form.menuTools.addAction.call_args.args[1]
+                menu_callback()
+                self.assertEqual(worker.call_args_list, [
+                    call(target=u.check, args=("stable", False), daemon=False),
+                    call(target=u.check, args=("stable", True), daemon=False),
+                ])
+                self.assertEqual(worker.return_value.start.call_count, 2)
 
     def test_channels(self):
         def release(tag):

@@ -148,7 +148,9 @@ def check(channel, manual=False):
 def start(mw):
     def launch(manual=False):
         config = mw.addonManager.getConfig(__name__) or {}
-        settings = config.get("updates", {})
+        settings = config.get("updates", {}) if isinstance(config, dict) else {}
+        if not isinstance(settings, dict):
+            settings = {}
         channel = "dev" if settings.get("update_channel") == "dev" else "stable"
         if not manual and not settings.get("auto_update", True):
             return
