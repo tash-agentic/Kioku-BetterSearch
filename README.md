@@ -6,7 +6,9 @@ Search decks, tags, fields and card types in Kioku and Desktop Anki. Type `tag:`
 
 In **Tools → Add-ons → Install from file**, choose the Kioku BetterSearch `.ankiaddon` and restart Kioku or Anki. Keep **mobile mode** on **auto** for iPhone detection.
 
-Kioku BetterSearch uses the separate package `kioku_bettersearch`. AnkiWeb updates for the original BetterSearch cannot replace this package. Install future builds from this fork using **Install from file**. See the [settings guide](src/config.md).
+Get the first **kioku-better-search.ankiaddon** from [GitHub Releases](https://github.com/tash-agentic/Kioku-BetterSearch/releases/latest). The independent package uses public GitHub downloads without credentials. Under **AddonSettings → updates**, **auto_update** defaults to true and **update_channel** defaults to **stable**. Choose **dev** for early builds and newer stable releases. Switching back never downgrades an installed preview.
+
+Startup checks run in the background at most once a day per channel. **Tools → Check for Updates (Kioku BetterSearch)** checks immediately even with automatic checks off. Restart after installation. Updates replace add-on code and preserve meta.json and user_files. Checksums detect damaged downloads. You trust the maintainers of this repository to publish executable code.
 
 ## Switching from a build named BetterSearch
 

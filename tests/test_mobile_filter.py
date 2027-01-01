@@ -478,9 +478,24 @@ class MobileLayoutTests(unittest.TestCase):
                    "src.config": Mock(), "src.highlight_delegate": Mock()}
         with patch.dict(sys.modules, modules):
             spec.loader.exec_module(module)
+        self.qt = qt
         self.dialog = module.FilterDialog.__new__(module.FilterDialog)
         self.dialog.is_mobile = True
         self.dialog.list_widget = Mock()
+
+    def test_mobile_popup_accepts_keyboard_input_only_while_visible(self):
+        dialog = self.dialog
+        dialog.isVisible = Mock(side_effect=[False, True])
+        dialog.raise_ = Mock()
+        dialog.activateWindow = Mock()
+        dialog.input_line = Mock()
+        dialog._focus_input_for_mobile()
+        dialog.input_line.setFocus.assert_not_called()
+        dialog._focus_input_for_mobile()
+        dialog.input_line.setAttribute.assert_called_once_with(
+            self.qt.Qt.WidgetAttribute.WA_InputMethodEnabled, True)
+        dialog.input_line.setFocus.assert_called_once_with(self.qt.Qt.FocusReason.PopupFocusReason)
+        self.qt.QGuiApplication.inputMethod.return_value.show.assert_called_once()
 
     def test_uniform_rows_only_for_single_line_results(self):
         for keys, uniform in [(["a", "b"], True), (["a", "b\nsecond line"], False)]:

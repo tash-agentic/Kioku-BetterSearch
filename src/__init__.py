@@ -123,6 +123,13 @@ else:
     in_full_anki_with_gui = mw is not None
 
 if in_full_anki_with_gui:
+    # Keep recovery independent of search UI imports and config migrations.
+    try:
+        from . import updater
+        updater.start(mw)
+    except Exception:
+        pass
+
     from . import browser_shortcuts_for_insert_dialog
     from . import config
     from . import ui_browser
