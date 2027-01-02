@@ -3,6 +3,7 @@ import copy
 import unittest
 
 from src.config_validation import (
+    MAX_INTEGER,
     ignored_settings_message,
     import_config,
     repair_config,
@@ -35,6 +36,17 @@ class ConfigValidationTests(unittest.TestCase):
         self.assertEqual(result, self.current)
         self.assertEqual(ignored, [])
 
+    def test_every_number_the_dialog_can_export_can_be_imported(self):
+        for lines in (0, 9, 5001, 6000, MAX_INTEGER):
+            with self.subTest(lines=lines):
+                exported = copy.deepcopy(self.current)
+                exported["filter dialog"]["filter dialog: lines shown"] = lines
+                self.assertEqual(self.load(exported), (exported, []))
+
+    def test_schema_allows_the_whole_range_of_the_dialog(self):
+        lines = self.schema["properties"]["filter dialog"]["properties"]["filter dialog: lines shown"]
+        self.assertEqual((lines["minimum"], lines["maximum"]), (0, MAX_INTEGER))
+
     def test_partial_import_keeps_current_settings_and_does_not_mutate_inputs(self):
         imported = {"misc": {"mobile mode": "on"}}
         snapshots = copy.deepcopy((self.current, self.defaults, imported))
@@ -61,8 +73,8 @@ class ConfigValidationTests(unittest.TestCase):
             ("updates", {"update_channel": None}, "update_channel"),
             ("filter dialog", {lines: True}, lines),
             ("filter dialog", {lines: 750.5}, lines),
-            ("filter dialog", {lines: 9}, lines),
-            ("filter dialog", {lines: 5001}, lines),
+            ("filter dialog", {lines: -1}, lines),
+            ("filter dialog", {lines: MAX_INTEGER + 1}, lines),
             ("regex replacements while typing", {REPLACEMENTS: []}, REPLACEMENTS),
             ("regex replacements while typing", {REPLACEMENTS: {"a": 1}}, REPLACEMENTS),
         )
@@ -106,7 +118,7 @@ class ConfigValidationTests(unittest.TestCase):
         broken = copy.deepcopy(self.current)
         broken["misc"] = "oops"
         broken["updates"]["update_channel"] = "beta"
-        broken["filter dialog"]["filter dialog: lines shown"] = 6000
+        broken["filter dialog"]["filter dialog: lines shown"] = 200000
         broken["regex replacements while typing"][REPLACEMENTS] = {"a": "added:1", "b": 2}
         broken["custom group"] = {"kept": 1, "empty": None}
         broken["empty"] = None
@@ -115,7 +127,7 @@ class ConfigValidationTests(unittest.TestCase):
         self.assertEqual(broken, snapshot)
         expected = copy.deepcopy(self.current)
         expected["updates"]["update_channel"] = "stable"
-        expected["filter dialog"]["filter dialog: lines shown"] = 6000
+        expected["filter dialog"]["filter dialog: lines shown"] = 200000
         expected["custom group"] = {"kept": 1}
         self.assertEqual(result, expected)
 

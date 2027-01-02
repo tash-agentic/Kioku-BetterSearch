@@ -740,7 +740,8 @@ class ImportActionTests(unittest.TestCase):
     def run_import(self, content):
         dialog = types.SimpleNamespace(
             addon_name="Kioku BetterSearch",
-            conf=copy.deepcopy(self.current),
+            dialog_dict_with_widgets={},
+            gui_values__check_and_to_new_conf=Mock(return_value=copy.deepcopy(self.current)),
             default_conf=copy.deepcopy(self.defaults),
             schema=self.schema,
             accept=Mock(),
@@ -776,6 +777,25 @@ class ImportActionTests(unittest.TestCase):
         expected["misc"]["mobile mode"] = "on"
         self.assertEqual(dialog.new_conf, expected)
 
+    def test_invalid_field_on_screen_stops_the_import(self):
+        dialog = types.SimpleNamespace(
+            dialog_dict_with_widgets={}, gui_values__check_and_to_new_conf=Mock(return_value=None)
+        )
+        with patch.object(self.module, "gui_select_json_file_and_return_content") as select:
+            self.module.ConfDialog.on_import(dialog)
+        select.assert_not_called()
+
+    def test_dialog_rejects_edited_values_that_could_not_be_imported(self):
+        def read(value):
+            widgets = {"replacements": {"is_section": False, "widget": Mock(), "default_value": {}}}
+            with patch.object(self.module, "get_value", return_value=(True, value)):
+                return self.module.ConfDialog.gui_values__check_and_to_new_conf(Mock(), widgets)
+
+        self.assertEqual(read({"a": "b"}), {"replacements": {"a": "b"}})
+        for value in ({"a": 1}, [], "text"):
+            with self.subTest(value=value):
+                self.assertIsNone(read(value))
+
     def test_unknown_entries_are_reported_and_the_rest_is_imported(self):
         dialog, show_info = self.run_import({"misc": {"mobile mode": "on", "old": 1}, "gone": 2})
         dialog.accept.assert_called_once_with()
@@ -807,7 +827,6 @@ class StartupMigrationTests(unittest.TestCase):
     def migrate(self, conf):
         mw = Mock()
         mw.addonManager.getConfig.return_value = conf
-        mw.addonManager.addonConfigDefaults.return_value = copy.deepcopy(self.defaults)
         with patch.object(self.module, "mw", mw), patch.object(self.module, "showInfo"):
             self.module.maybe_update_config()
         if not mw.addonManager.writeConfig.called:
@@ -845,8 +864,41 @@ class StartupMigrationTests(unittest.TestCase):
         self.assertIs(self.migrate(conf)["updates"]["auto_update"], True)
 
     def test_flat_format_is_still_converted(self):
+        # Anki adds the default groups to a flat configuration when it loads the settings.
         conf = copy.deepcopy(self.defaults)
+        conf.update({
+            "lines shown in filter dialog": 42,
+            "modify_card": False,
+            "--aliases dictionary": {"a": "added:1"},
+            "-Modify Search Bar": True,
+        })
+        expected = copy.deepcopy(self.defaults)
+        expected["filter dialog"]["filter dialog: lines shown"] = 42
+        expected["open filter dialog after typing these search operators"]["modify_card"] = False
+        expected["regex replacements while typing"]["matching with normal strings: dictionary"] = {
+            "a": "added:1"
+        }
+        self.assertEqual(self.migrate(conf), expected)
+
+    def test_leftover_flat_setting_keeps_customized_groups(self):
+        flat = "lines shown in filter dialog"
+        for leftover, lines in ((42, 42), (None, 750), ("oops", 750)):
+            with self.subTest(leftover=leftover):
+                conf = copy.deepcopy(self.defaults)
+                conf["updates"] = {"auto_update": False, "update_channel": "nightly"}
+                conf["browser shortcuts"]["Multiline Dialog: shortcut: open window"] = "Alt+X"
+                expected = copy.deepcopy(conf)
+                expected["filter dialog"]["filter dialog: lines shown"] = lines
+                conf[flat] = leftover
+                self.assertEqual(self.migrate(conf), expected)
+
+    def test_customized_grouped_value_wins_over_flat_value(self):
+        conf = copy.deepcopy(self.defaults)
+        conf["filter dialog"]["filter dialog: lines shown"] = 100
+        expected = copy.deepcopy(conf)
         conf["lines shown in filter dialog"] = 42
-        written = self.migrate(conf)
-        self.assertEqual(written["filter dialog"]["filter dialog: lines shown"], 42)
-        self.assertNotIn("lines shown in filter dialog", written)
+        self.assertEqual(self.migrate(conf), expected)
+
+    def test_every_flat_setting_maps_to_an_existing_setting(self):
+        for group, key in self.module.old_conf_up_to_202303_to_new_conf_dict.values():
+            self.assertIn(key, self.defaults[group])

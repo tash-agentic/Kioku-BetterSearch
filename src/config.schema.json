@@ -175,8 +175,8 @@
                 },
                 "filter dialog: lines shown": {
                     "type": "integer",
-                    "minimum": 10,
-                    "maximum": 5000,
+                    "minimum": 0,
+                    "maximum": 99999,
                     "default": 750,
                     "description": ""
                 },

@@ -46,9 +46,11 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     # One at a time, so each run sees the tags of every Nightly published before it.
+    # Jobs queue in the order their tests finish. The default queue would let an older
+    # commit replace a waiting newer one.
     concurrency:
       group: publish-nightly
-      cancel-in-progress: false
+      queue: max
     permissions:
       contents: write
     steps:

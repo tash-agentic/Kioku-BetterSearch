@@ -46,7 +46,7 @@ from aqt.utils import (
 from aqt.webview import AnkiWebView, AnkiWebViewKind
 
 from .. import ADDON_NAME
-from ..config_validation import ignored_settings_message, import_config
+from ..config_validation import MAX_INTEGER, ignored_settings_message, import_config, type_problem
 from .auto_resizing_text_widget import AutoResizingTextEdit, AutoResizingTextBrowser
 from .collapsible_section_for_qwidget import CollapsibleSection
 
@@ -475,13 +475,17 @@ QTextEdit, QListView {{
                             tooltip(msg)
 
     def on_import(self):
+        # Start from the values on screen, so a partial import keeps unsaved edits.
+        current = self.gui_values__check_and_to_new_conf(self.dialog_dict_with_widgets)
+        if current is None:  # an invalid field was already reported
+            return
         content = gui_select_json_file_and_return_content(
             self, f"Import {self.addon_name} Settings"
         )
         if content is None:
             return
         try:
-            self.new_conf, ignored = import_config(self.conf, self.default_conf, content, self.schema)
+            self.new_conf, ignored = import_config(current, self.default_conf, content, self.schema)
         except ValueError as exc:
             showInfo(str(exc), parent=self, textFormat="plain")
             return
@@ -527,10 +531,10 @@ QTextEdit, QListView {{
             right = QCheckBox("")
         elif isinstance(val, int):
             right = QSpinBox()
-            right.setMaximum(99999)
+            right.setMaximum(MAX_INTEGER)
         elif isinstance(val, float):
             right = QDoubleSpinBox()
-            right.setMaximum(99999)
+            right.setMaximum(MAX_INTEGER)
         elif isinstance(val, str) and "shortcut" in key.lower():
             right = QKeySequenceEdit()
         elif isinstance(val, str):
@@ -581,6 +585,10 @@ QTextEdit, QListView {{
                     widget = subdict.get("widget")
                     if widget:
                         success, current = get_value(widget)
+                        if success:
+                            problem = type_problem(current, subdict.get("default_value"))
+                            if problem:
+                                success, current = False, problem
                         if not success:
                             msg = f"Can't save: error in key '{key}': {current}"
                             print(f"key: {key}, widget: {widget}, error-msg: {msg}")

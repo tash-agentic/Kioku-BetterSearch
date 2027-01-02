@@ -300,7 +300,10 @@ def regex_replacements(before, after):
         )
         if regex_alias_dict and isinstance(regex_alias_dict, dict):
             for abbrev, repl in regex_alias_dict.items():
-                before, number_replacements = re.subn(abbrev, repl, before)
+                try:
+                    before, number_replacements = re.subn(abbrev, repl, before)
+                except re.error:  # skip an invalid user pattern instead of failing on every key
+                    continue
                 if number_replacements:
                     new_text = before + after
                     newpos = len(before + after)

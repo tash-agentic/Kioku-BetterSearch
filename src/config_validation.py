@@ -13,6 +13,8 @@ REMOVED_SETTINGS = (
 )
 _CHANNEL_ALIASES = {"stable": "stable", "nightly": "nightly", "dev": "nightly"}
 _MAX_LISTED = 10
+# The largest whole number the settings dialog can show. config.schema.json uses it as well.
+MAX_INTEGER = 99999
 
 
 def shipped_config():
@@ -50,7 +52,8 @@ def _limits(schema, group, key):
     return node if isinstance(node, dict) else {}
 
 
-def _type_problem(value, default):
+def type_problem(value, default):
+    """Explain why a value has the wrong type for a setting, or return None."""
     # bool is a subclass of int, so it has to be handled first.
     if isinstance(default, bool):
         return None if isinstance(value, bool) else "must be true or false"
@@ -86,11 +89,17 @@ def _range_problem(value, limits):
     return None
 
 
+def is_usable(group, key, value, default_conf, schema=None):
+    """Tell whether the add-on can work with a saved value. Ranges are not checked."""
+    return not (type_problem(value, default_conf[group][key])
+                or _choice_problem(value, _limits(schema, group, key)))
+
+
 def repair_config(conf, default_conf, schema=None):
     """Return a usable copy of saved settings, changing only what is unusable.
 
-    Settings the add-on does not know are kept. Numbers outside the recommended
-    range are kept too, because they work and the user may have chosen them.
+    Settings the add-on does not know are kept. Numbers outside the supported
+    range are kept too, because they may still work and the user may have chosen them.
     """
     if not isinstance(conf, dict):
         return copy.deepcopy(default_conf)
@@ -106,8 +115,7 @@ def repair_config(conf, default_conf, schema=None):
             if key not in settings:
                 continue
             value = settings[key]
-            if not (_type_problem(value, default)
-                    or _choice_problem(value, _limits(schema, group, key))):
+            if is_usable(group, key, value, default_conf, schema):
                 continue
             if isinstance(default, dict) and isinstance(value, dict):
                 # Keep the usable replacements instead of discarding all of them.
@@ -156,7 +164,7 @@ def import_config(current_conf, default_conf, imported_conf, schema=None):
                 ignored.append(f"{group} > {key}")
                 continue
             limits = _limits(schema, group, key)
-            problem = (_type_problem(value, default_conf[group][key])
+            problem = (type_problem(value, default_conf[group][key])
                        or _choice_problem(value, limits)
                        or _range_problem(value, limits))
             if problem:
