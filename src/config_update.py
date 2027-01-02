@@ -1,15 +1,11 @@
-import os
+import copy
 
 from aqt import mw
 from aqt.utils import showInfo
 
 from . import ADDON_NAME
+from .config_validation import is_usable, repair_config, same_config, shipped_config
 from .filter_logic import backfill_missing_nested_keys
-
-
-def get_default_conf_for_this_addon(addon_folder_name):
-    addon = mw.addonManager.addonFromModule(addon_folder_name)
-    return mw.addonManager.addonConfigDefaults(addon)
 
 
 old_conf_up_to_202303_to_new_conf_dict = {
@@ -98,20 +94,67 @@ old_conf_up_to_202303_to_new_conf_dict = {
 }
 
 
+# Flat settings without a grouped replacement.
+obsolete_flat_settings = (
+    "-Add Button to the Browser Search Bar",
+    "-Modify Search Bar",
+    "-Multiline bar Auto Search on space (only for Anki versions <=2.1.40)",
+    "-Multiline bar Height relative to default (when shown in Browser)",
+    "-Shortcut for Multi-bar mode: show fuzzy menu",
+    "Multiline Dialog: show Filter Button (only for Anki versions <=2.1.40)",
+    "Multiline Dialog: show Button Bar",
+    "Multiline Dialog: Shortcut inside: Open History",
+    "also use in create filtered deck dialog",
+    "autoadjust FilterDialog position",
+    "modifier for override autosearch default",
+    "modifier for override add * default",
+    "modifier for negate",
+    "modify: window opened by search strings triggers search by default",
+    "shortcut - focus search box and card selector dialog",
+    "shortcut - focus search box and deck selector dialog",
+    "shortcut - focus search box and note selector dialog",
+    "shortcut - focus search box and tag selector dialog",
+    "shortcut - focus search box and tag/deck selector dialog",
+    "shortcut - focus search box and prop dialog",
+    "shortcut - focus search box and is dialog",
+    "shortcut - focus search box and card from note dialog",
+    "shortcut - focus search box and field from note dialog",
+    "shortcut - focus search box and date added dialog",
+    "shortcut - focus search box and date edited dialog",
+    "shortcut - focus search box and date introduced dialog",
+    "shortcut - focus search box and date rated dialog",
+    "shortcut - select entry from history in fuzzy dialog",
+    "shortcuts trigger search by default",
+    "tag insertion - add '*' to matches",
+)
+
+
 ##### update to new config from 2024-04
 
 
-def update_nested_dict(nested_dict, keys, new_value):
-    if len(keys) == 1:
-        nested_dict[keys[0]] = new_value
-    else:
-        key = keys[0]
-        if key in nested_dict:
-            update_nested_dict(nested_dict[key], keys[1:], new_value)
-        else:
-            # If the key does not exist, create a new dictionary for it
-            nested_dict[key] = {}
-            update_nested_dict(nested_dict[key], keys[1:], new_value)
+def migrate_flat_settings(conf, default_conf, schema=None):
+    """Move flat settings into their groups without touching anything else.
+
+    Returns (new settings, whether flat settings were found). A grouped value that
+    differs from the default is newer than the flat one and wins.
+    """
+    result = copy.deepcopy(conf)
+    found = False
+    for old_key, (group, key) in old_conf_up_to_202303_to_new_conf_dict.items():
+        if old_key not in result:
+            continue
+        found = True
+        value = result.pop(old_key)
+        default = default_conf[group][key]
+        settings = result.setdefault(group, {})
+        if (same_config(settings.get(key, default), default)
+                and is_usable(group, key, value, default_conf, schema)):
+            settings[key] = value
+    for old_key in obsolete_flat_settings:
+        if old_key in result:
+            found = True
+            del result[old_key]
+    return result, found
 
 
 def maybe_update_config():
@@ -119,24 +162,12 @@ def maybe_update_config():
     if not old_conf:
         return
 
-    # since 3.9 __file__ is always an abspath, see
-    # https://stackoverflow.com/questions/7116889/is-module-file-attribute-absolute-or-relative
-    addon_folder_name = os.path.basename(os.path.dirname(__file__))
-    default_conf = get_default_conf_for_this_addon(addon_folder_name)
-    if not isinstance(default_conf, dict):
+    default_conf, schema = shipped_config()
+    repaired = repair_config(old_conf, default_conf, schema)
+    migrated, found_flat_settings = migrate_flat_settings(repaired, default_conf, schema)
+    new_conf, _ = backfill_missing_nested_keys(migrated, default_conf)
+    if same_config(new_conf, old_conf):
         return
-
-    if all(isinstance(val, dict) for val in old_conf.values()):
-        new_conf, changed = backfill_missing_nested_keys(old_conf, default_conf)
-        if changed:
-            mw.addonManager.writeConfig(__name__, new_conf)
-        return
-
-    new_conf = default_conf
-    for old_key, new_key in old_conf_up_to_202303_to_new_conf_dict.items():
-        old_val = old_conf.get(old_key)
-        if old_val:
-            update_nested_dict(new_conf, new_key, old_val)
-
     mw.addonManager.writeConfig(__name__, new_conf)
-    showInfo(f"{ADDON_NAME} updated your configuration. Please review the settings.")
+    if found_flat_settings:
+        showInfo(f"{ADDON_NAME} updated your configuration. Please review the settings.")

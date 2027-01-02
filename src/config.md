@@ -7,6 +7,7 @@ Type `tag:`, `deck:`, `card:` or `note:` in the Browser to open a filter. Use `x
 - **misc → mobile mode** defaults to **auto**. Choose **on** to preview the mobile controls on desktop or **off** to use the desktop dialogs.
 - **Auto-search** in a filter runs the search when you confirm. Leave it unchecked to keep editing.
 - **Browser shortcuts** and **custom search operators** control which keys and typed terms open each dialog.
+- **Advanced Settings → More → Import** loads an exported settings file. Settings missing from the file keep their current value. If the file contains an invalid value, nothing is changed and a message lists what to fix.
 
 ## Updates
 

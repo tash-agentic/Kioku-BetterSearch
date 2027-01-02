@@ -1,5 +1,3 @@
-import copy
-
 from aqt import mw
 
 
@@ -14,7 +12,7 @@ def gc(arg, fail=False):
             return conf.get(arg, fail)
         else:  # len 2
             group = conf.get(arg[0])
-            if not group:
+            if not isinstance(group, dict):
                 return fail
             return group.get(arg[1], fail)
 
@@ -46,6 +44,7 @@ def wcs(key, new_val, addnew=False):
 
 from . import ADDON_NAME
 from .config_dialog import open_config_dialog
+from .config_validation import repair_config, same_config, shipped_config
 from .gui_config_dialog import gui_config_helper
 
 
@@ -93,12 +92,11 @@ allowed_values_dict = {
 
 def on_advanced_settings():
     conf = mw.addonManager.getConfig(__name__)
-    if isinstance(conf, dict) and isinstance(conf.get("updates"), dict):
-        channel = conf["updates"].get("update_channel")
-        if isinstance(channel, str) and channel.strip().lower() == "dev":
-            conf = copy.deepcopy(conf)
-            conf["updates"]["update_channel"] = "nightly"
-            mw.addonManager.writeConfig(__name__, conf)
+    if isinstance(conf, dict):
+        # One malformed value would otherwise stop the dialog from opening.
+        repaired = repair_config(conf, *shipped_config())
+        if not same_config(repaired, conf):
+            mw.addonManager.writeConfig(__name__, repaired)
     gui_config_helper(
         text_above="",
         text_below="",

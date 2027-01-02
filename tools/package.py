@@ -42,17 +42,47 @@ def next_nightly_tag(base_version: str, run_number: int, stable_tags=None) -> st
     return tag
 
 
-def _git_stable_tags(ref="HEAD"):
+def _git_tags(relation, ref):
     try:
         output = subprocess.check_output(
-            ["git", "tag", "--merged", ref, "--list", "v*"],
+            ["git", "tag", relation, ref, "--list", "v*"],
             cwd=ROOT,
             encoding="utf-8",
             errors="replace",
         )
     except (OSError, subprocess.CalledProcessError) as exc:
-        raise RuntimeError(f"failed to list merged git tags for {ref}: {exc}") from exc
+        raise RuntimeError(f"failed to list git tags ({relation} {ref}): {exc}") from exc
     return [line.strip() for line in output.splitlines() if line.strip()]
+
+
+def _git_stable_tags(ref="HEAD"):
+    return _git_tags("--merged", ref)
+
+
+def _git_nightly_tags(relation, ref):
+    found = set()
+    for tag in _git_tags(relation, ref):
+        try:
+            version(tag)
+        except ValueError:
+            continue
+        if "-nightly." in tag:
+            found.add(tag)
+    return found
+
+
+def nightly_release_tag(base_version, run_number, ref="HEAD"):
+    """Return the Nightly tag for a commit, or None if newer code is already published.
+
+    A retry can run after Stable tags were added to this commit or its ancestors, so
+    recomputing the tag could rank old code above a newer Nightly. Published tags decide.
+    """
+    published = _git_nightly_tags("--points-at", ref)
+    if _git_nightly_tags("--contains", ref) - published:
+        return None
+    if published:
+        return max(published, key=version)
+    return next_nightly_tag(base_version, run_number, stable_tags=_git_stable_tags(ref))
 
 
 def build(tag, output):
@@ -89,7 +119,11 @@ def main(argv=None):
         except ValueError as exc:
             raise SystemExit("invalid run number") from exc
         base_version = (ROOT / "src" / "version.txt").read_text(encoding="utf-8")
-        print(next_nightly_tag(base_version, run_number, stable_tags=_git_stable_tags()))
+        tag = nightly_release_tag(base_version, run_number)
+        if tag is None:
+            print("A Nightly with newer code is already published. Nothing to release.", file=sys.stderr)
+        else:
+            print(tag)
         return
     if len(argv) != 2:
         raise SystemExit("usage: python tools/package.py <tag> <output_dir>")

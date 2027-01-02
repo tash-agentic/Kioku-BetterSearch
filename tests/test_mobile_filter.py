@@ -305,6 +305,14 @@ class SearchFlowTests(unittest.TestCase):
         self.complete.assert_called_once_with("done", 4, False, dialog_opened=False)
         self.before.assert_not_called()
 
+    def test_invalid_regex_replacement_is_skipped_and_others_still_work(self):
+        replacements = {"[": "x", "(a)": "\\9", "fl": "flag:"}
+        self.search.gc.side_effect = lambda keys, default=False: {
+            "matching with regular expressions strings: active": True,
+            "matching with regular expressions strings: dictionary": replacements,
+        }.get(keys[-1], default)
+        self.assertEqual(self.search.regex_replacements("a fl", ""), ("a flag:", 7, False))
+
     def test_step_two_is_deferred_and_retains_reference(self):
         self.assertTrue(self.start("-dnf:"))
         self.finish("Basic")
