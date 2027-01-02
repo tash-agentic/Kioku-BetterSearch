@@ -29,6 +29,20 @@ class _Signal:
 class _Widget:
     def __init__(self, parent=None):
         self._parent = parent
+        self._enabled = True
+        self._stylesheet = ""
+
+    def setEnabled(self, enabled):
+        self._enabled = bool(enabled)
+
+    def isEnabled(self):
+        return self._enabled
+
+    def setStyleSheet(self, stylesheet):
+        self._stylesheet = stylesheet
+
+    def styleSheet(self):
+        return self._stylesheet
 
 
 class _QDialog(_Widget):
@@ -58,6 +72,10 @@ class _QVBoxLayout:
     def __init__(self, parent=None):
         self.widgets = []
         self._parent = parent
+        self._spacing = None
+
+    def setSpacing(self, spacing):
+        self._spacing = spacing
 
     def addWidget(self, widget):
         self.widgets.append(widget)
@@ -402,8 +420,102 @@ class ConfigDialogUiTests(unittest.TestCase):
         self.assertEqual(dialog.update_channel_combo.currentData(), "stable")
         self.assertEqual(dialog.update_channel_combo.currentText(), "Stable")
         self.assertTrue(dialog.auto_update_checkbox.isChecked())
+        self.assertEqual(dialog.auto_update_checkbox.text(), "Automatic updates on startup")
         self.assertEqual(dialog.update_channel_note.text(), dialog_mod.UPDATE_CHANNEL_RECOMMENDATION)
         self.assertIn("Stable", dialog.update_channel_note.text())
+        self.assertIn("gray", dialog.update_channel_note.styleSheet())
+        expected_version = (SOURCE / "version.txt").read_text(encoding="utf-8").strip()
+        self.assertEqual(dialog.version_label.text(), f"Installed version: {expected_version}")
+        self.assertEqual(dialog.update_channel_label.text(), "Update Channel")
+        self.assertEqual(dialog.check_updates_button.text(), "Check for Updates Now")
+        self.assertFalse(dialog.check_updates_button.isEnabled())
+        auto_default = (
+            dialog.check_updates_button.autoDefault()
+            if hasattr(dialog.check_updates_button, "autoDefault")
+            else dialog.check_updates_button._auto_default
+        )
+        self.assertFalse(auto_default)
+
+    def test_read_installed_version_from_version_txt_and_manifest_fallback(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertEqual(dialog_mod.read_installed_version(root), "unknown")
+
+            (root / "manifest.json").write_text(
+                json.dumps({"version": "1.2.3"}), encoding="utf-8"
+            )
+            self.assertEqual(dialog_mod.read_installed_version(root), "1.2.3")
+
+            (root / "version.txt").write_text("1.1.0-nightly.8\n", encoding="utf-8")
+            self.assertEqual(dialog_mod.read_installed_version(root), "1.1.0-nightly.8")
+
+            (root / "version.txt").write_text("v1.1.0-nightly.9\n", encoding="utf-8")
+            self.assertEqual(dialog_mod.read_installed_version(root), "1.1.0-nightly.9")
+
+            (root / "version.txt").write_bytes(b"\xff\xfe")
+            self.assertEqual(dialog_mod.read_installed_version(root), "1.2.3")
+
+            (root / "version.txt").write_text("   \n", encoding="utf-8")
+            self.assertEqual(dialog_mod.read_installed_version(root), "1.2.3")
+
+            (root / "manifest.json").write_text("{broken json", encoding="utf-8")
+            self.assertEqual(dialog_mod.read_installed_version(root), "unknown")
+
+    def test_dialog_displays_explicit_installed_version(self):
+        dialog = dialog_mod.BetterSearchConfigDialog(
+            config={"updates": {"update_channel": "nightly", "auto_update": True}},
+            installed_version="v1.1.0-nightly.8",
+        )
+        self.assertEqual(dialog.version_label.text(), "Installed version: 1.1.0-nightly.8")
+
+    def test_check_updates_button_uses_selected_channel_and_restores_state(self):
+        captured = []
+
+        def on_check(channel, on_complete):
+            captured.append((channel, on_complete))
+
+        dialog = dialog_mod.BetterSearchConfigDialog(
+            config={"updates": {"update_channel": "stable", "auto_update": True}},
+            on_check_updates=on_check,
+        )
+        self.assertTrue(dialog.check_updates_button.isEnabled())
+        # Switch channel without clicking Save yet; button should check the selected channel.
+        dialog.update_channel_combo.setCurrentIndex(
+            dialog.update_channel_combo.findData("nightly")
+        )
+        dialog.check_updates_button.clicked.emit()
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(captured[0][0], "nightly")
+        self.assertFalse(dialog.check_updates_button.isEnabled())
+        self.assertEqual(dialog.check_updates_button.text(), "Checking for Updates...")
+
+        captured[0][1]()
+        self.assertTrue(dialog.check_updates_button.isEnabled())
+        self.assertEqual(dialog.check_updates_button.text(), "Check for Updates Now")
+
+    def test_check_updates_button_restores_on_error_and_ignores_deleted_widget(self):
+        def failing_check(_channel, _on_complete):
+            raise ValueError("boom")
+
+        dialog = dialog_mod.BetterSearchConfigDialog(
+            config={"updates": {"update_channel": "stable", "auto_update": True}},
+            on_check_updates=failing_check,
+        )
+        with self.assertRaises(ValueError):
+            dialog._check_for_updates()
+        self.assertTrue(dialog.check_updates_button.isEnabled())
+        self.assertEqual(dialog.check_updates_button.text(), "Check for Updates Now")
+
+        callbacks = []
+        dialog2 = dialog_mod.BetterSearchConfigDialog(
+            config={"updates": {"update_channel": "stable", "auto_update": True}},
+            on_check_updates=lambda _channel, done: callbacks.append(done),
+        )
+        dialog2._check_for_updates()
+        deleted_button = Mock()
+        deleted_button.setText.side_effect = RuntimeError("wrapped C/C++ object deleted")
+        with patch.object(dialog2, "check_updates_button", deleted_button):
+            callbacks[0]()
 
     def test_dialog_loads_nightly_settings(self):
         dialog = dialog_mod.BetterSearchConfigDialog(
@@ -578,6 +690,36 @@ class AdvancedSettingsNormalizationTests(unittest.TestCase):
         self.assertIs(written["updates"]["auto_update"], True)
         self.assertEqual(written["misc"], snapshot["misc"])
         helper.assert_called_once()
+
+    def test_on_settings_wires_check_updates_to_updater(self):
+        mw = Mock()
+        aqt = sys.modules.get("aqt") or types.ModuleType("aqt")
+        previous_mw = getattr(aqt, "mw", None)
+        had_mw = hasattr(aqt, "mw")
+        aqt.mw = mw
+        sys.modules["aqt"] = aqt
+        gui_pkg = types.ModuleType("src.gui_config_dialog")
+        gui_pkg.gui_config_helper = Mock()
+        try:
+            with patch.dict(sys.modules, {"src.gui_config_dialog": gui_pkg}):
+                sys.modules.pop("src.config", None)
+                config_mod = importlib.import_module("src.config")
+                with patch.object(config_mod, "open_config_dialog") as open_dialog, patch.object(
+                    config_mod.updater, "launch_check"
+                ) as launch_check:
+                    config_mod.on_settings()
+                    open_dialog.assert_called_once()
+                    callback = open_dialog.call_args.kwargs["on_check_updates"]
+                    done = Mock()
+                    callback("nightly", done)
+                    launch_check.assert_called_once_with(
+                        mw, channel="nightly", manual=True, on_complete=done
+                    )
+        finally:
+            if had_mw:
+                aqt.mw = previous_mw
+            elif hasattr(aqt, "mw"):
+                delattr(aqt, "mw")
 
 
 class ConfigRegistrationTests(unittest.TestCase):

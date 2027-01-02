@@ -177,8 +177,8 @@ def _run_in_background(taskman, task, on_done):
         taskman.run_in_background(task, on_done)
 
 
-def start(mw):
-    def launch(manual=False):
+def launch_check(mw, channel=None, manual=False, on_complete=None):
+    if channel is None:
         config = mw.addonManager.getConfig(__name__) or {}
         settings = config.get("updates", {}) if isinstance(config, dict) else {}
         if not isinstance(settings, dict):
@@ -186,26 +186,47 @@ def start(mw):
         channel = normalize_channel(settings.get("update_channel"))
         auto_update = settings.get("auto_update", True) is not False
         if not manual and not auto_update:
+            if on_complete is not None:
+                on_complete()
             return
-        if hasattr(getattr(mw, "taskman", None), "run_in_background"):
-            from aqt.utils import showInfo
+    else:
+        channel = normalize_channel(channel)
+    if hasattr(getattr(mw, "taskman", None), "run_in_background"):
+        from aqt.utils import showInfo
 
-            def on_done(future):
-                try:
-                    message = future.result()
-                except Exception:
-                    LOG.exception("Update check task failed")
-                    if manual:
-                        showInfo("Could not check or install the update. Please retry later.")
-                    return
+        def on_done(future):
+            try:
+                message = future.result()
+            except Exception:
+                LOG.exception("Update check task failed")
+                if manual:
+                    showInfo("Could not check or install the update. Please retry later.")
+            else:
                 if message:
                     showInfo(message)
+            finally:
+                if on_complete is not None:
+                    on_complete()
 
+        try:
             _run_in_background(mw.taskman, lambda: check(channel, manual), on_done)
-        else:
+        except Exception:
+            if on_complete is not None:
+                on_complete()
+            raise
+    else:
+        try:
             threading.Thread(target=check, args=(channel, manual), daemon=False).start()
+        finally:
+            if on_complete is not None:
+                on_complete()
 
+
+def start(mw):
     try:
-        launch()
+        launch_check(mw, manual=False)
     finally:
-        mw.form.menuTools.addAction("Check for Updates (Kioku BetterSearch)", lambda *args: launch(True))
+        mw.form.menuTools.addAction(
+            "Check for Updates (Kioku BetterSearch)",
+            lambda *args: launch_check(mw, manual=True),
+        )
