@@ -13,7 +13,6 @@ if in_full_anki_with_gui:
         QWidget,
         QDialog,
         Qt,
-        qtmajor,
     )
     from aqt.utils import (
         restoreGeom,

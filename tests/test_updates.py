@@ -550,12 +550,66 @@ class Updates(unittest.TestCase):
             self.assertEqual(_git_stable_tags(), [])
 
     def test_packaged_addon_resolves_all_relative_imports(self):
+        def _target_names(target):
+            if isinstance(target, ast.Name):
+                return {target.id}
+            if isinstance(target, (ast.Tuple, ast.List)):
+                out = set()
+                for elt in target.elts:
+                    out.update(_target_names(elt))
+                return out
+            if isinstance(target, ast.Starred):
+                return _target_names(target.value)
+            return set()
+
+        def _top_level_names(stmts):
+            defined = set()
+            for stmt in stmts:
+                if isinstance(stmt, ast.Assign):
+                    for target in stmt.targets:
+                        defined.update(_target_names(target))
+                elif isinstance(stmt, (ast.AnnAssign, ast.AugAssign)):
+                    defined.update(_target_names(stmt.target))
+                elif isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    defined.add(stmt.name)
+                elif isinstance(stmt, ast.Import):
+                    for alias in stmt.names:
+                        defined.add(alias.asname or alias.name.split(".")[0])
+                elif isinstance(stmt, ast.ImportFrom):
+                    for alias in stmt.names:
+                        if alias.name != "*":
+                            defined.add(alias.asname or alias.name)
+                elif isinstance(stmt, (ast.If, ast.While)):
+                    defined.update(_top_level_names(stmt.body))
+                    defined.update(_top_level_names(stmt.orelse))
+                elif isinstance(stmt, (ast.For, ast.AsyncFor)):
+                    defined.update(_target_names(stmt.target))
+                    defined.update(_top_level_names(stmt.body))
+                    defined.update(_top_level_names(stmt.orelse))
+                elif isinstance(stmt, (ast.With, ast.AsyncWith)):
+                    for item in stmt.items:
+                        if item.optional_vars is not None:
+                            defined.update(_target_names(item.optional_vars))
+                    defined.update(_top_level_names(stmt.body))
+                elif isinstance(stmt, ast.Try) or (
+                    hasattr(ast, "TryStar") and isinstance(stmt, ast.TryStar)
+                ):
+                    defined.update(_top_level_names(stmt.body))
+                    for handler in stmt.handlers:
+                        if handler.name:
+                            defined.add(handler.name)
+                        defined.update(_top_level_names(handler.body))
+                    defined.update(_top_level_names(stmt.orelse))
+                    defined.update(_top_level_names(stmt.finalbody))
+            return defined
+
         package_path = build("v1.0.1-nightly.99", self.base)
         with ZipFile(package_path) as archive:
             names = set(archive.namelist())
             self.assertIn("form_date_dialog.py", names)
             self.assertIn("form_search_box.py", names)
 
+            init_exports = {}
             missing = []
             for name in sorted(names):
                 if not name.endswith(".py"):
@@ -588,13 +642,18 @@ class Updates(unittest.TestCase):
                                 "/".join(target_parts + ("__init__.py",)),
                             ]
                             if not any(c in names for c in candidates):
-                                # Could be an attribute imported from the package's __init__.py
+                                # Could be an attribute defined/imported at top level in __init__.py
                                 init_name = "/".join(base_parts + ("__init__.py",))
                                 if init_name not in names:
                                     missing.append(f"{name}: unresolved from {'.' * node.level} import {alias.name}")
                                     continue
-                                init_src = archive.read(init_name).decode("utf-8")
-                                if alias.name not in init_src:
+                                if init_name not in init_exports:
+                                    init_tree = ast.parse(
+                                        archive.read(init_name).decode("utf-8"),
+                                        filename=init_name,
+                                    )
+                                    init_exports[init_name] = _top_level_names(init_tree.body)
+                                if alias.name not in init_exports[init_name]:
                                     missing.append(f"{name}: unresolved from {'.' * node.level} import {alias.name}")
             self.assertEqual(missing, [], f"Broken relative imports in packaged add-on: {missing}")
 
