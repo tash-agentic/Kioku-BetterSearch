@@ -42,7 +42,7 @@ def wcs(key, new_val, addnew=False):
                 return True
 
 
-from . import ADDON_NAME
+from . import ADDON_NAME, updater
 from .config_dialog import open_config_dialog
 from .config_validation import repair_config, same_config, shipped_config
 from .gui_config_dialog import gui_config_helper
@@ -114,12 +114,17 @@ def on_advanced_settings():
     )
 
 
+def on_check_updates(channel=None, on_complete=None):
+    updater.launch_check(mw, channel=channel, manual=True, on_complete=on_complete)
+
+
 def on_settings():
     open_config_dialog(
         parent=mw,
         addon_manager=mw.addonManager,
         module_name=__name__,
         on_advanced=on_advanced_settings,
+        on_check_updates=on_check_updates,
     )
 
 

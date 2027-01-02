@@ -1,6 +1,9 @@
 """Tabbed BetterSearch config dialog and aqt-free settings helpers."""
 
 import copy
+import json
+from pathlib import Path
+import re
 
 DEFAULT_UPDATE_CHANNEL = "stable"
 UPDATE_CHANNELS = (("stable", "Stable"), ("nightly", "Nightly"))
@@ -16,8 +19,6 @@ try:
         QComboBox,
         QDialog,
         QDialogButtonBox,
-        QFormLayout,
-        QGroupBox,
         QLabel,
         QPushButton,
         Qt,
@@ -30,8 +31,6 @@ except ImportError:
     QComboBox = None
     QDialog = object
     QDialogButtonBox = None
-    QFormLayout = None
-    QGroupBox = None
     QLabel = None
     QPushButton = None
     Qt = None
@@ -41,6 +40,34 @@ except ImportError:
     _QT_AVAILABLE = False
 else:
     _QT_AVAILABLE = True
+
+
+def _clean_version(value) -> str:
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    if re.match(r"^v[0-9]", text):
+        text = text[1:]
+    return text
+
+
+def read_installed_version(root=None) -> str:
+    base = Path(__file__).resolve().parent if root is None else Path(root)
+    try:
+        text = _clean_version((base / "version.txt").read_text(encoding="utf-8"))
+        if text:
+            return text
+    except OSError:
+        pass
+    try:
+        manifest = json.loads((base / "manifest.json").read_text(encoding="utf-8"))
+        if isinstance(manifest, dict):
+            text = _clean_version(manifest.get("version"))
+            if text:
+                return text
+    except (OSError, ValueError):
+        pass
+    return "unknown"
 
 
 def normalize_update_channel(value) -> str:
@@ -84,14 +111,28 @@ def apply_general_settings(config, update_channel, auto_update) -> dict:
 class BetterSearchConfigDialog(QDialog):
     """Extensible tabbed settings dialog for Anki's Add-ons -> Config screen."""
 
-    def __init__(self, parent=None, config=None, on_advanced=None, reload_config=None):
+    def __init__(
+        self,
+        parent=None,
+        config=None,
+        on_advanced=None,
+        reload_config=None,
+        on_check_updates=None,
+        installed_version=None,
+    ):
         if not _QT_AVAILABLE:
             raise RuntimeError("Qt is required to open the BetterSearch config dialog")
         super().__init__(parent)
         self._config = config
         self._on_advanced = on_advanced
         self._reload_config = reload_config
-        self.setWindowTitle("Kioku BetterSearch Settings")
+        self._on_check_updates = on_check_updates
+        self._installed_version = (
+            read_installed_version()
+            if installed_version is None
+            else (_clean_version(installed_version) or "unknown")
+        )
+        self.setWindowTitle("Kioku BetterSearch \u2014 Settings")
         self.setMinimumWidth(480)
         self._build_ui()
         self._load_general_settings()
@@ -130,33 +171,68 @@ class BetterSearchConfigDialog(QDialog):
     def _build_general_tab(self):
         tab = QWidget(self.tabs)
         tab_layout = QVBoxLayout(tab)
+        tab_layout.setSpacing(8)
 
-        updates_group = QGroupBox("Updates", tab)
-        updates_layout = QVBoxLayout(updates_group)
+        self.version_label = QLabel(
+            f"Installed version: {self._installed_version}",
+            tab,
+        )
+        self.version_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        tab_layout.addWidget(self.version_label)
 
-        form = QFormLayout()
-        self.update_channel_combo = QComboBox(updates_group)
+        self.update_channel_label = QLabel("Update Channel", tab)
+        tab_layout.addWidget(self.update_channel_label)
+
+        self.update_channel_combo = QComboBox(tab)
         for value, label in UPDATE_CHANNELS:
             self.update_channel_combo.addItem(label, value)
-        form.addRow("Update Channel", self.update_channel_combo)
-        updates_layout.addLayout(form)
+        tab_layout.addWidget(self.update_channel_combo)
 
-        self.update_channel_note = QLabel(UPDATE_CHANNEL_RECOMMENDATION, updates_group)
+        self.update_channel_note = QLabel(UPDATE_CHANNEL_RECOMMENDATION, tab)
         self.update_channel_note.setWordWrap(True)
+        self.update_channel_note.setStyleSheet("color: gray;")
         self.update_channel_note.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
         )
-        updates_layout.addWidget(self.update_channel_note)
+        tab_layout.addWidget(self.update_channel_note)
 
         self.auto_update_checkbox = QCheckBox(
-            "Check for updates automatically on startup",
-            updates_group,
+            "Automatic updates on startup",
+            tab,
         )
-        updates_layout.addWidget(self.auto_update_checkbox)
+        tab_layout.addWidget(self.auto_update_checkbox)
 
-        tab_layout.addWidget(updates_group)
+        self.check_updates_button = QPushButton("Check for Updates Now", tab)
+        self.check_updates_button.setAutoDefault(False)
+        self.check_updates_button.clicked.connect(self._check_for_updates)
+        if self._on_check_updates is None:
+            self.check_updates_button.setEnabled(False)
+        tab_layout.addWidget(self.check_updates_button)
+
         tab_layout.addStretch(1)
         self.add_settings_tab("General", tab)
+
+    def _check_for_updates(self):
+        if self._on_check_updates is None:
+            return
+        channel = normalize_update_channel(self.update_channel_combo.currentData())
+        self.check_updates_button.setEnabled(False)
+        self.check_updates_button.setText("Checking for Updates...")
+
+        def _restore_button():
+            try:
+                self.check_updates_button.setText("Check for Updates Now")
+                self.check_updates_button.setEnabled(True)
+            except RuntimeError:
+                pass
+
+        try:
+            self._on_check_updates(channel, _restore_button)
+        except Exception:
+            _restore_button()
+            raise
 
     def _load_general_settings(self):
         settings = extract_general_settings(self._config)
@@ -195,7 +271,14 @@ class BetterSearchConfigDialog(QDialog):
             self.auto_update_checkbox.setChecked(after_general["auto_update"])
 
 
-def open_config_dialog(parent=None, addon_manager=None, module_name=None, on_advanced=None):
+def open_config_dialog(
+    parent=None,
+    addon_manager=None,
+    module_name=None,
+    on_advanced=None,
+    on_check_updates=None,
+    installed_version=None,
+):
     if not _QT_AVAILABLE:
         raise RuntimeError("Qt is required to open the BetterSearch config dialog")
 
@@ -210,6 +293,8 @@ def open_config_dialog(parent=None, addon_manager=None, module_name=None, on_adv
         config=config,
         on_advanced=on_advanced,
         reload_config=reload_config,
+        on_check_updates=on_check_updates,
+        installed_version=installed_version,
     )
     if dialog.exec():
         if addon_manager is not None and module_name is not None:

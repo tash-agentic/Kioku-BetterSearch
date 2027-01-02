@@ -415,6 +415,53 @@ class Updates(unittest.TestCase):
             logged.assert_called_with("Update check task failed")
             show_info.assert_called_once_with(retry)
 
+    def test_launch_check_uses_explicit_channel_and_invokes_on_complete(self):
+        show_info = Mock()
+        aqt = sys.modules.get("aqt") or types.ModuleType("aqt")
+        utils = types.ModuleType("aqt.utils")
+        utils.showInfo = show_info
+        mw = Mock()
+        mw.addonManager.getConfig.return_value = {
+            "updates": {"update_channel": "stable", "auto_update": False}
+        }
+        seen_channels = []
+
+        def fake_check(channel, manual):
+            seen_channels.append((channel, manual))
+            return "Kioku BetterSearch is up to date."
+
+        def runner(worker, on_done, uses_collection=False):
+            future = Mock()
+            future.result.return_value = worker()
+            on_done(future)
+
+        mw.taskman.run_in_background.side_effect = runner
+        done = Mock()
+        with patch.dict(sys.modules, {"aqt": aqt, "aqt.utils": utils}), patch.object(
+            u, "check", side_effect=fake_check
+        ):
+            u.launch_check(mw, channel="nightly", manual=True, on_complete=done)
+        self.assertEqual(seen_channels, [("nightly", True)])
+        show_info.assert_called_once_with("Kioku BetterSearch is up to date.")
+        done.assert_called_once_with()
+
+        # Also invokes on_complete if run_in_background raises synchronously.
+        done.reset_mock()
+        mw.taskman.run_in_background.side_effect = RuntimeError("scheduler down")
+        with patch.dict(sys.modules, {"aqt": aqt, "aqt.utils": utils}):
+            with self.assertRaises(RuntimeError):
+                u.launch_check(mw, channel="stable", manual=True, on_complete=done)
+        done.assert_called_once_with()
+
+        # Fallback without taskman still starts thread and calls on_complete.
+        done.reset_mock()
+        mw_no_taskman = Mock(taskman=None)
+        with patch.object(u.threading, "Thread") as worker:
+            u.launch_check(mw_no_taskman, channel="nightly", manual=True, on_complete=done)
+        worker.assert_called_once_with(target=u.check, args=("nightly", True), daemon=False)
+        worker.return_value.start.assert_called_once_with()
+        done.assert_called_once_with()
+
     def test_next_nightly_tag(self):
         self.assertEqual(next_nightly_tag("1.0.0", 42), "v1.0.1-nightly.42")
         self.assertEqual(next_nightly_tag("v1.2.3", 1), "v1.2.4-nightly.1")
