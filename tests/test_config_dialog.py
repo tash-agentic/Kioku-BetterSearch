@@ -1,0 +1,483 @@
+"""Config dialog helpers, defaults, schema, and mocked Qt dialog coverage."""
+
+import ast
+import copy
+import importlib
+import json
+import sys
+import types
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+SOURCE = Path(__file__).resolve().parents[1] / "src"
+
+
+class _Signal:
+    def __init__(self):
+        self._slots = []
+
+    def connect(self, slot):
+        self._slots.append(slot)
+
+    def emit(self, *args):
+        for slot in list(self._slots):
+            slot(*args)
+
+
+class _Widget:
+    def __init__(self, parent=None):
+        self._parent = parent
+
+
+class _QDialog(_Widget):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._title = ""
+        self._min_width = 0
+        self._accepted = False
+
+    def setWindowTitle(self, title):
+        self._title = title
+
+    def setMinimumWidth(self, width):
+        self._min_width = width
+
+    def accept(self):
+        self._accepted = True
+
+    def reject(self):
+        self._accepted = False
+
+    def exec(self):
+        return self._accepted
+
+
+class _QVBoxLayout:
+    def __init__(self, parent=None):
+        self.widgets = []
+        self._parent = parent
+
+    def addWidget(self, widget):
+        self.widgets.append(widget)
+
+    def addLayout(self, layout):
+        self.widgets.append(layout)
+
+    def addStretch(self, _factor=0):
+        return None
+
+
+class _QTabWidget(_Widget):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._tabs = []
+
+    def addTab(self, widget, title):
+        self._tabs.append((widget, title))
+
+    def count(self):
+        return len(self._tabs)
+
+    def tabText(self, index):
+        return self._tabs[index][1]
+
+    def widget(self, index):
+        return self._tabs[index][0]
+
+
+class _QComboBox(_Widget):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._items = []
+        self._index = -1
+
+    def addItem(self, label, data=None):
+        self._items.append((label, data))
+        if self._index < 0:
+            self._index = 0
+
+    def findData(self, data):
+        for index, (_label, item_data) in enumerate(self._items):
+            if item_data == data:
+                return index
+        return -1
+
+    def setCurrentIndex(self, index):
+        self._index = index
+
+    def currentIndex(self):
+        return self._index
+
+    def currentData(self):
+        if 0 <= self._index < len(self._items):
+            return self._items[self._index][1]
+        return None
+
+    def currentText(self):
+        if 0 <= self._index < len(self._items):
+            return self._items[self._index][0]
+        return ""
+
+    def itemText(self, index):
+        return self._items[index][0]
+
+    def itemData(self, index):
+        return self._items[index][1]
+
+    def count(self):
+        return len(self._items)
+
+
+class _QCheckBox(_Widget):
+    def __init__(self, text="", parent=None):
+        super().__init__(parent)
+        self._text = text
+        self._checked = False
+
+    def setChecked(self, checked):
+        self._checked = bool(checked)
+
+    def isChecked(self):
+        return self._checked
+
+    def text(self):
+        return self._text
+
+
+class _QLabel(_Widget):
+    def __init__(self, text="", parent=None):
+        super().__init__(parent)
+        self._text = text
+        self._wrap = False
+        self._flags = None
+
+    def setWordWrap(self, wrap):
+        self._wrap = wrap
+
+    def setTextInteractionFlags(self, flags):
+        self._flags = flags
+
+    def text(self):
+        return self._text
+
+
+class _QFormLayout:
+    def __init__(self, parent=None):
+        self.rows = []
+        self._parent = parent
+
+    def addRow(self, label, widget):
+        self.rows.append((label, widget))
+
+
+class _QGroupBox(_Widget):
+    def __init__(self, title="", parent=None):
+        super().__init__(parent)
+        self._title = title
+
+
+class _QPushButton(_Widget):
+    def __init__(self, text="", parent=None):
+        super().__init__(parent)
+        self._text = text
+        self.clicked = _Signal()
+        self._auto_default = True
+
+    def setAutoDefault(self, enabled):
+        self._auto_default = enabled
+
+    def setText(self, text):
+        self._text = text
+
+    def text(self):
+        return self._text
+
+
+class _StandardButton:
+    Ok = 1
+    Cancel = 2
+
+
+class _ButtonRole:
+    ActionRole = 3
+
+
+class _QDialogButtonBox(_Widget):
+    StandardButton = _StandardButton
+    ButtonRole = _ButtonRole
+
+    def __init__(self, buttons=0, parent=None):
+        super().__init__(parent)
+        self._buttons = {}
+        self.accepted = _Signal()
+        self.rejected = _Signal()
+        if buttons & _StandardButton.Ok:
+            self._buttons[_StandardButton.Ok] = _QPushButton("OK")
+        if buttons & _StandardButton.Cancel:
+            self._buttons[_StandardButton.Cancel] = _QPushButton("Cancel")
+
+    def button(self, which):
+        return self._buttons.get(which)
+
+    def addButton(self, button, _role):
+        self._buttons[id(button)] = button
+
+
+class _Qt:
+    class TextInteractionFlag:
+        TextSelectableByMouse = 1
+
+
+def _install_mock_qt():
+    aqt = sys.modules.get("aqt") or types.ModuleType("aqt")
+    qt = types.ModuleType("aqt.qt")
+    qt.QCheckBox = _QCheckBox
+    qt.QComboBox = _QComboBox
+    qt.QDialog = _QDialog
+    qt.QDialogButtonBox = _QDialogButtonBox
+    qt.QFormLayout = _QFormLayout
+    qt.QGroupBox = _QGroupBox
+    qt.QLabel = _QLabel
+    qt.QPushButton = _QPushButton
+    qt.Qt = _Qt
+    qt.QTabWidget = _QTabWidget
+    qt.QVBoxLayout = _QVBoxLayout
+    qt.QWidget = _Widget
+    sys.modules["aqt"] = aqt
+    sys.modules["aqt.qt"] = qt
+    aqt.qt = qt
+    return qt
+
+
+def _try_real_qt():
+    for package, widgets_name, core_name in (
+        ("PyQt6", "PyQt6.QtWidgets", "PyQt6.QtCore"),
+        ("PySide6", "PySide6.QtWidgets", "PySide6.QtCore"),
+    ):
+        try:
+            widgets = importlib.import_module(widgets_name)
+            core = importlib.import_module(core_name)
+        except ImportError:
+            continue
+        aqt = sys.modules.get("aqt") or types.ModuleType("aqt")
+        qt = types.ModuleType("aqt.qt")
+        for name in (
+            "QCheckBox",
+            "QComboBox",
+            "QDialog",
+            "QDialogButtonBox",
+            "QFormLayout",
+            "QGroupBox",
+            "QLabel",
+            "QPushButton",
+            "QTabWidget",
+            "QVBoxLayout",
+            "QWidget",
+        ):
+            setattr(qt, name, getattr(widgets, name))
+        qt.Qt = core.Qt
+        sys.modules["aqt"] = aqt
+        sys.modules["aqt.qt"] = qt
+        aqt.qt = qt
+        app = widgets.QApplication.instance() or widgets.QApplication([])
+        return package, app
+    return None, None
+
+
+_QT_BACKEND, _QT_APP = _try_real_qt()
+if _QT_BACKEND is None:
+    _install_mock_qt()
+    _QT_BACKEND = "mock"
+
+from src import config_dialog as dialog_mod  # noqa: E402
+
+
+class ConfigDefaultsTests(unittest.TestCase):
+    def test_default_config_uses_stable_and_auto_update(self):
+        config = json.loads((SOURCE / "config.json").read_text(encoding="utf-8"))
+        self.assertEqual(config["updates"]["update_channel"], "stable")
+        self.assertIs(config["updates"]["auto_update"], True)
+
+    def test_schema_channel_enum_and_default(self):
+        schema = json.loads((SOURCE / "config.schema.json").read_text(encoding="utf-8"))
+        channel = schema["properties"]["updates"]["properties"]["update_channel"]
+        self.assertEqual(channel["enum"], ["stable", "nightly"])
+        self.assertEqual(channel["default"], "stable")
+
+    def test_recommendation_mentions_stable_for_regular_users(self):
+        text = dialog_mod.UPDATE_CHANNEL_RECOMMENDATION
+        self.assertIn("Stable", text)
+        self.assertRegex(text, r"(?i)regular users should stay on")
+
+
+class SettingsHelperTests(unittest.TestCase):
+    def test_normalize_update_channel(self):
+        self.assertEqual(dialog_mod.normalize_update_channel("stable"), "stable")
+        self.assertEqual(dialog_mod.normalize_update_channel("nightly"), "nightly")
+        self.assertEqual(dialog_mod.normalize_update_channel("Nightly"), "nightly")
+        self.assertEqual(dialog_mod.normalize_update_channel("dev"), "nightly")
+        self.assertEqual(dialog_mod.normalize_update_channel(" DEV "), "nightly")
+        for value in (None, "", "beta", 1, True, ["nightly"]):
+            with self.subTest(value=value):
+                self.assertEqual(dialog_mod.normalize_update_channel(value), "stable")
+
+    def test_extract_general_settings_defaults_and_reads_values(self):
+        defaults = {"update_channel": "stable", "auto_update": True}
+        for config in (
+            None,
+            {},
+            {"updates": None},
+            {"updates": "broken"},
+            {"updates": {"update_channel": 1, "auto_update": "no"}},
+            {"updates": {"update_channel": None, "auto_update": 0}},
+        ):
+            with self.subTest(config=config):
+                self.assertEqual(dialog_mod.extract_general_settings(config), defaults)
+        self.assertEqual(
+            dialog_mod.extract_general_settings(
+                {"updates": {"update_channel": "nightly", "auto_update": False}}
+            ),
+            {"update_channel": "nightly", "auto_update": False},
+        )
+        self.assertEqual(
+            dialog_mod.extract_general_settings({"updates": {"update_channel": "dev"}}),
+            {"update_channel": "nightly", "auto_update": True},
+        )
+
+    def test_apply_general_settings_preserves_unrelated_keys(self):
+        original = {
+            "updates": {
+                "update_channel": "stable",
+                "auto_update": True,
+                "kept": "yes",
+            },
+            "misc": {"mobile mode": "auto"},
+            "browser shortcuts": {"shortcut": "Alt+t,s"},
+        }
+        snapshot = copy.deepcopy(original)
+        updated = dialog_mod.apply_general_settings(original, "Nightly", False)
+        self.assertEqual(original, snapshot)
+        self.assertIsNot(updated, original)
+        self.assertEqual(updated["updates"]["update_channel"], "nightly")
+        self.assertIs(updated["updates"]["auto_update"], False)
+        self.assertEqual(updated["updates"]["kept"], "yes")
+        self.assertEqual(updated["misc"], original["misc"])
+        self.assertEqual(updated["browser shortcuts"], original["browser shortcuts"])
+        replaced = dialog_mod.apply_general_settings({"updates": "broken", "misc": {}}, "dev", 1)
+        self.assertEqual(replaced["updates"]["update_channel"], "nightly")
+        self.assertIs(replaced["updates"]["auto_update"], True)
+        self.assertEqual(replaced["misc"], {})
+        empty = dialog_mod.apply_general_settings(None, "nope", False)
+        self.assertEqual(
+            empty,
+            {"updates": {"update_channel": "stable", "auto_update": False}},
+        )
+
+
+class ConfigDialogUiTests(unittest.TestCase):
+    def test_dialog_builds_general_tab_and_channel_controls(self):
+        self.assertTrue(dialog_mod._QT_AVAILABLE)
+        dialog = dialog_mod.BetterSearchConfigDialog(
+            config={"updates": {"update_channel": "stable", "auto_update": True}}
+        )
+        self.assertIsInstance(dialog.tabs, dialog_mod.QTabWidget)
+        self.assertGreaterEqual(dialog.tabs.count(), 1)
+        self.assertEqual(dialog.tabs.tabText(0), "General")
+        self.assertTrue(callable(dialog.add_settings_tab))
+        extra = dialog_mod.QWidget()
+        dialog.add_settings_tab("Search", extra)
+        self.assertEqual(dialog.tabs.tabText(dialog.tabs.count() - 1), "Search")
+        labels = [
+            dialog.update_channel_combo.itemText(index)
+            for index in range(dialog.update_channel_combo.count())
+        ]
+        values = [
+            dialog.update_channel_combo.itemData(index)
+            for index in range(dialog.update_channel_combo.count())
+        ]
+        self.assertEqual(labels, ["Stable", "Nightly"])
+        self.assertEqual(values, ["stable", "nightly"])
+        self.assertEqual(dialog.update_channel_combo.currentData(), "stable")
+        self.assertEqual(dialog.update_channel_combo.currentText(), "Stable")
+        self.assertTrue(dialog.auto_update_checkbox.isChecked())
+        self.assertEqual(dialog.update_channel_note.text(), dialog_mod.UPDATE_CHANNEL_RECOMMENDATION)
+        self.assertIn("Stable", dialog.update_channel_note.text())
+
+    def test_dialog_loads_nightly_settings(self):
+        dialog = dialog_mod.BetterSearchConfigDialog(
+            config={"updates": {"update_channel": "dev", "auto_update": False}}
+        )
+        self.assertEqual(dialog.update_channel_combo.currentData(), "nightly")
+        self.assertFalse(dialog.auto_update_checkbox.isChecked())
+        dialog.update_channel_combo.setCurrentIndex(
+            dialog.update_channel_combo.findData("stable")
+        )
+        dialog.auto_update_checkbox.setChecked(True)
+        self.assertEqual(
+            dialog.updated_config()["updates"],
+            {"update_channel": "stable", "auto_update": True},
+        )
+
+    def test_open_config_dialog_writes_only_on_accept(self):
+        manager = Mock()
+        current = {
+            "updates": {"update_channel": "stable", "auto_update": True},
+            "misc": {"mobile mode": "auto"},
+        }
+        manager.getConfig.return_value = current
+
+        with patch.object(dialog_mod.BetterSearchConfigDialog, "exec", return_value=False):
+            dialog_mod.open_config_dialog(
+                addon_manager=manager, module_name="kioku_bettersearch"
+            )
+        manager.writeConfig.assert_not_called()
+
+        def accept_after_nightly(self):
+            self.update_channel_combo.setCurrentIndex(
+                self.update_channel_combo.findData("nightly")
+            )
+            self.auto_update_checkbox.setChecked(False)
+            return True
+
+        with patch.object(dialog_mod.BetterSearchConfigDialog, "exec", accept_after_nightly):
+            dialog_mod.open_config_dialog(
+                addon_manager=manager, module_name="kioku_bettersearch"
+            )
+        manager.writeConfig.assert_called_once()
+        written = manager.writeConfig.call_args.args[1]
+        self.assertEqual(written["updates"]["update_channel"], "nightly")
+        self.assertIs(written["updates"]["auto_update"], False)
+        self.assertEqual(written["misc"], {"mobile mode": "auto"})
+        self.assertEqual(current["updates"]["update_channel"], "stable")
+
+
+class ConfigRegistrationTests(unittest.TestCase):
+    def test_config_py_registers_set_config_action_unconditionally(self):
+        tree = ast.parse((SOURCE / "config.py").read_text(encoding="utf-8"))
+
+        def _is_set_config_action(call):
+            func = call.func
+            return isinstance(func, ast.Attribute) and func.attr == "setConfigAction"
+
+        module_level = [
+            node.value
+            for node in tree.body
+            if isinstance(node, ast.Expr)
+            and isinstance(node.value, ast.Call)
+            and _is_set_config_action(node.value)
+        ]
+        nested = []
+        for node in tree.body:
+            if isinstance(node, (ast.If, ast.Try, ast.With, ast.FunctionDef, ast.AsyncFunctionDef)):
+                nested.extend(
+                    child
+                    for child in ast.walk(node)
+                    if isinstance(child, ast.Call) and _is_set_config_action(child)
+                )
+        self.assertEqual(len(module_level), 1)
+        self.assertEqual(nested, [])
+        register = module_level[0]
+        self.assertEqual(len(register.args), 2)
+        self.assertIsInstance(register.args[1], ast.Name)
+        self.assertEqual(register.args[1].id, "on_settings")

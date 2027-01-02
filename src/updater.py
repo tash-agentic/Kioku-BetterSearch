@@ -7,7 +7,6 @@ import re
 import shutil
 import tempfile
 import threading
-import time
 from urllib.request import urlopen
 from zipfile import ZipFile
 
@@ -19,12 +18,28 @@ LIMIT = 8 * 1024 * 1024
 LOCK = threading.Lock()
 
 
+def normalize_channel(value):
+    if isinstance(value, str) and value.strip().lower() in ("nightly", "dev"):
+        return "nightly"
+    return "stable"
+
+
 def version(tag):
-    match = re.fullmatch(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-dev\.([1-9][0-9]*))?", tag)
+    match = re.fullmatch(
+        r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-(nightly|dev)\.([1-9][0-9]*))?",
+        tag,
+    )
     if not match:
         raise ValueError("invalid release tag")
-    major, minor, patch, dev = match.groups()
-    return int(major), int(minor), int(patch), dev is None, int(dev or 0)
+    major, minor, patch, prerelease_kind, prerelease_num = match.groups()
+    return (
+        int(major),
+        int(minor),
+        int(patch),
+        prerelease_kind is None,
+        1 if prerelease_kind == "nightly" else 0,
+        int(prerelease_num or 0),
+    )
 
 
 def fetch(url, limit=LIMIT):
@@ -36,19 +51,24 @@ def fetch(url, limit=LIMIT):
 
 
 def candidate(channel, current):
-    dev = channel == "dev"
-    releases = json.loads(fetch(API + ("?per_page=100" if dev else "/latest")))
+    nightly = normalize_channel(channel) == "nightly"
+    releases = json.loads(fetch(API + ("?per_page=100" if nightly else "/latest")))
     best = version(current)
     selected = None
-    for release in releases if dev else [releases]:
+    for release in releases if nightly else [releases]:
         tag = release["tag_name"]
         try:
             key = version(tag)
         except ValueError:
             continue
-        if release["draft"] or release["prerelease"] != (not key[3]):
+        if release["draft"]:
             continue
-        if key > best and (dev or key[3]):
+        if nightly:
+            if release["prerelease"] != (not key[3]):
+                continue
+        elif release["prerelease"] or not key[3]:
+            continue
+        if key > best:
             best, selected = key, tag
     return selected
 
@@ -126,21 +146,17 @@ def install(root, data, tag):
 
 
 def check(channel, manual=False):
+    channel = normalize_channel(channel)
     if not LOCK.acquire(blocking=False):
-        return "An update check is already running."
+        return "An update check is already running." if manual else None
     try:
-        stamp = ROOT / "user_files" / ("last-check-" + channel)
-        if not manual and stamp.exists() and 0 <= time.time() - stamp.stat().st_mtime < 86400:
-            return
-        stamp.parent.mkdir(exist_ok=True)
-        stamp.touch()
         tag = candidate(channel, installed(ROOT))
         if not tag:
-            return "Kioku BetterSearch is up to date."
+            return "Kioku BetterSearch is up to date." if manual else None
         install(ROOT, download(tag), tag)
-        return f"Kioku BetterSearch {tag} installed. Restart to use it."
+        return f"Kioku BetterSearch {tag} installed. Restart Anki to use it."
     except Exception:
-        return "Could not check or install the update. Please retry later."
+        return "Could not check or install the update. Please retry later." if manual else None
     finally:
         LOCK.release()
 
@@ -151,13 +167,22 @@ def start(mw):
         settings = config.get("updates", {}) if isinstance(config, dict) else {}
         if not isinstance(settings, dict):
             settings = {}
-        channel = "dev" if settings.get("update_channel") == "dev" else "stable"
-        if not manual and not settings.get("auto_update", True):
+        channel = normalize_channel(settings.get("update_channel"))
+        auto_update = settings.get("auto_update", True) is not False
+        if not manual and not auto_update:
             return
-        if manual and hasattr(getattr(mw, "taskman", None), "run_in_background"):
+        if hasattr(getattr(mw, "taskman", None), "run_in_background"):
             from aqt.utils import showInfo
-            mw.taskman.run_in_background(lambda: check(channel, True),
-                                         lambda future: showInfo(future.result()))
+
+            def on_done(future):
+                try:
+                    message = future.result()
+                except Exception:
+                    return
+                if message:
+                    showInfo(message)
+
+            mw.taskman.run_in_background(lambda: check(channel, manual), on_done)
         else:
             threading.Thread(target=check, args=(channel, manual), daemon=False).start()
 

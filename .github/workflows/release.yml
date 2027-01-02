@@ -2,6 +2,7 @@ name: BetterSearch release
 on:
   pull_request:
   push:
+    branches: [master]
     tags: ['v*']
 
 permissions:
@@ -37,5 +38,29 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           flags=(--latest)
-          if [[ "$GITHUB_REF_NAME" == *-dev.* ]]; then flags=(--prerelease --latest=false); fi
+          if [[ "$GITHUB_REF_NAME" == *-nightly.* || "$GITHUB_REF_NAME" == *-dev.* ]]; then flags=(--prerelease --latest=false); fi
           gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes "${flags[@]}" dist/*
+
+  publish-nightly:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          TAG="$(python tools/package.py --nightly-tag "$GITHUB_RUN_NUMBER")"
+          python tools/package.py "$TAG" dist
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "Nightly $TAG" --prerelease --latest=false --generate-notes dist/*
+          fi

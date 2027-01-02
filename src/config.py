@@ -43,6 +43,7 @@ def wcs(key, new_val, addnew=False):
 
 
 from . import ADDON_NAME
+from .config_dialog import open_config_dialog
 from .gui_config_dialog import gui_config_helper
 
 
@@ -82,13 +83,13 @@ explanations_dict = {
 # with tuples is simpler than a nested dict that mirrors your full conf
 # or reading from a config.schema.json
 allowed_values_dict = {
-    ("updates", "update_channel"): ["stable", "dev"],
+    ("updates", "update_channel"): ["stable", "nightly"],
     ("misc", "config dialog style"): ["GroupBoxes", "CollapsibleSections"],
     ("misc", "mobile mode"): ["auto", "on", "off"],
 }
 
 
-def on_settings():
+def on_advanced_settings():
     gui_config_helper(
         text_above="",
         text_below="",
@@ -106,5 +107,13 @@ def on_settings():
     )
 
 
-if gc(["misc", "use gui config window instead of built-in dialog"]):
-    mw.addonManager.setConfigAction(__name__, on_settings)
+def on_settings():
+    open_config_dialog(
+        parent=mw,
+        addon_manager=mw.addonManager,
+        module_name=__name__,
+        on_advanced=on_advanced_settings,
+    )
+
+
+mw.addonManager.setConfigAction(__name__, on_settings)
