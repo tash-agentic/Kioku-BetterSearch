@@ -8,6 +8,7 @@ import re
 import shutil
 import tempfile
 import threading
+from urllib.error import HTTPError
 from urllib.request import urlopen
 from zipfile import ZipFile
 
@@ -54,7 +55,12 @@ def fetch(url, limit=LIMIT):
 
 def candidate(channel, current):
     nightly = normalize_channel(channel) == "nightly"
-    releases = json.loads(fetch(API + ("?per_page=100" if nightly else "/latest")))
+    try:
+        releases = json.loads(fetch(API + ("?per_page=100" if nightly else "/latest")))
+    except HTTPError as exc:
+        if not nightly and exc.code == 404:
+            return None
+        raise
     best = version(current)
     selected = None
     for release in releases if nightly else [releases]:
@@ -101,8 +107,8 @@ def unpack(data, dest, tag):
             if name.endswith(".py"):
                 compile(payload, name, "exec")
             target.write_bytes(payload)
-    for name in ("__init__.py", "updater.py", "ui_browser.py", "config.json"):
-        if not (dest / name).stat().st_size:
+    for name in ("__init__.py", "updater.py", "ui_browser.py", "config.json", "form_date_dialog.py", "form_search_box.py"):
+        if not (dest / name).is_file() or not (dest / name).stat().st_size:
             raise ValueError("incomplete package")
     manifest = json.loads((dest / "manifest.json").read_bytes())
     if (manifest["package"] != "kioku_bettersearch" or manifest["version"] != tag[1:]

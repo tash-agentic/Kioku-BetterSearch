@@ -10,7 +10,7 @@
 
 1. **Mobile Dialog Presentation (Option A — Locked):** PR 1 uses non-blocking `d.open()` + `finished` callback on mobile for `FilterDialog` (including a 2-step callback chain for `dnf:` / `dnc:`), while keeping Desktop Anki 100% on its existing synchronous `d.exec()` path.
 2. **Config Key Placement & Backfill (Locked):** Add `"mobile mode": "auto"` (`"auto" | "on" | "off"`) under `"misc"` in `src/config.json`, registered in `src/config.schema.json` (`enum`) and `src/config.py:79` (`allowed_values_dict`). All top-level keys in `src/config.json` remain dicts to preserve `src/config_update.py:119`, and `src/config_update.py` silently backfills missing nested keys from `default_conf` for existing installs without overwriting user values or showing a migration popup.
-3. **`src/forms6/` Packaging (Locked):** Keep `src/forms6/` out of scope (the repo tracks `designer/*.ui` without generated `forms5/` or `forms6/`; packaging/installation onto Kioku remains external).
+3. **UI Forms Packaging (Locked — Updated):** Keep separate `src/forms5/` and `src/forms6/` directories out of scope, while intentionally committing the generated top-level Qt5/Qt6-compatible form modules (`src/form_date_dialog.py` and `src/form_search_box.py`) alongside `designer/*.ui` so the packaged add-on starts cleanly without an external `pyuic` build step.
 4. **Pure-Python Testability Boundary (Locked):** Place newly extracted pure logic (platform detection, preedit composition, search matching, `emc` / `maybe_add_spaced_between`, re-entrancy guard helper, nested-config backfill, and result formatting) in `aqt`-free modules (`src/platform_utils.py`, `src/filter_logic.py`) with zero top-level imports from `src/helpers.py` or `src/config.py`, and harden `src/__init__.py:115-120` so `mw is None` also sets `in_full_anki_with_gui = False`. This guarantees `tests/test_mobile_filter.py` runs in standard Python 3.12+ with zero `aqt`/`PyQt6` runtime requirements.
 
 ---
@@ -23,7 +23,7 @@ Make `tash-agentic/Kioku-BetterSearch` work smoothly on **Kioku for iPhone (iOS,
 
 - Do not alter Desktop Anki default layouts, window positioning (`moveWindow`, `restoreGeom`/`saveGeom`), synchronous `exec()` flow, keyboard shortcuts (`Up`/`Down`/`Enter`/`Esc`), multi-select behavior, or existing user configs when mobile mode is off or not auto-detected.
 - Do not rewrite `src/gui_config_dialog/` or `src/dialog__help.py` (`MiniHelpSearch`) in this milestone.
-- Do not generate/commit `src/forms5/` or `src/forms6/` from `designer/*.ui`.
+- Do not generate/commit separate `src/forms5/` or `src/forms6/` directories from `designer/*.ui` (the generated top-level `src/form_date_dialog.py` and `src/form_search_box.py` modules are intentionally committed instead).
 - Do not add third-party Python dependencies, native ObjC (`rubicon-objc`) bridges, or paid external services.
 - Do not force single-tap-to-confirm as a default (preserve tap-to-select + `OK` and double-tap-to-confirm).
 - Do not refactor legacy `src/ui_browser_ComboReplacer.py` into async mode (only fix its removed Qt 5 enum names in PR 3).

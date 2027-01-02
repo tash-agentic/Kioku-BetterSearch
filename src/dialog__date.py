@@ -13,7 +13,6 @@ if in_full_anki_with_gui:
         QWidget,
         QDialog,
         Qt,
-        qtmajor,
     )
     from aqt.utils import (
         restoreGeom,
@@ -21,10 +20,7 @@ if in_full_anki_with_gui:
         tooltip,
     )
 
-    if qtmajor == 5:
-        from .forms5 import date_dialog_ui  # type: ignore  # noqa
-    else:
-        from .forms6 import date_dialog_ui  # type: ignore  # noqa
+    from . import form_date_dialog as date_dialog_ui
     size_string = "Addon Browser Quick Insert Date Picker"
 
 

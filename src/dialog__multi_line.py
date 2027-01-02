@@ -33,10 +33,7 @@ from .button_helper import (
 from .config import gc
 from .dialog__help import MiniHelpSearch, mini_search_help_dialog_title
 
-if qtmajor == 5:
-    from .forms5 import search_box  # type: ignore  # noqa
-else:
-    from .forms6 import search_box  # type: ignore  # noqa
+from . import form_search_box as search_box
 from .filter_dialog import FilterDialog
 from .onTextChange import blocked_signals, open_child_dialog, release_input, restore_input
 from .platform_utils import is_mobile_mode
