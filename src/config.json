@@ -60,8 +60,7 @@
     },
     "misc": {
         "config dialog style": "CollapsibleSections",
-        "mobile mode": "auto",
-        "use gui config window instead of built-in dialog": true
+        "mobile mode": "auto"
     },
     "multiline search window": {
         "Multiline Dialog: Shortcut inside: Open History": "Ctrl+Shift+H, h",

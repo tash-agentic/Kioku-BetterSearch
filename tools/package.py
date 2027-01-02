@@ -12,19 +12,6 @@ sys.path.insert(0, str(ROOT / "src"))
 from updater import ASSET, version
 
 _BASE_VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
-_RELEASE_TAG = re.compile(
-    r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
-    r"(?:-(?:nightly|dev)\.[1-9][0-9]*)?"
-)
-
-
-def _accept_tag(tag):
-    try:
-        version(tag)
-    except ValueError:
-        # updater.version is gaining -nightly.<N>; keep packaging usable meanwhile.
-        if not (isinstance(tag, str) and "-nightly." in tag and _RELEASE_TAG.fullmatch(tag)):
-            raise
 
 
 def next_nightly_tag(base_version: str, run_number: int, stable_tags=None) -> str:
@@ -51,25 +38,25 @@ def next_nightly_tag(base_version: str, run_number: int, stable_tags=None) -> st
             if candidate > (best_major, best_minor, best_patch):
                 best_major, best_minor, best_patch = candidate
     tag = f"v{best_major}.{best_minor}.{best_patch + 1}-nightly.{run_number}"
-    _accept_tag(tag)
+    version(tag)
     return tag
 
 
-def _git_stable_tags():
+def _git_stable_tags(ref="HEAD"):
     try:
         output = subprocess.check_output(
-            ["git", "tag", "--list", "v*"],
+            ["git", "tag", "--merged", ref, "--list", "v*"],
             cwd=ROOT,
             encoding="utf-8",
             errors="replace",
         )
-    except (OSError, subprocess.SubprocessError):
-        return []
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise RuntimeError(f"failed to list merged git tags for {ref}: {exc}") from exc
     return [line.strip() for line in output.splitlines() if line.strip()]
 
 
 def build(tag, output):
-    _accept_tag(tag)
+    version(tag)
     output.mkdir(parents=True, exist_ok=True)
     package = output / ASSET
     source = ROOT / "src"

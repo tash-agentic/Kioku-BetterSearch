@@ -1,3 +1,4 @@
+import copy
 import datetime
 from functools import reduce
 import json
@@ -185,6 +186,28 @@ def get_nested_value(source_dict, keys):
         return None
 
 
+def merge_imported_config(default_conf, imported_conf) -> dict:
+    """Merge an imported JSON object onto addon defaults without a live dialog."""
+    if not isinstance(imported_conf, dict):
+        raise ValueError("Imported configuration must be a JSON object.")
+    merged = copy.deepcopy(default_conf) if isinstance(default_conf, dict) else {}
+
+    def _merge(dst, src):
+        for key, value in src.items():
+            if isinstance(value, dict) and isinstance(dst.get(key), dict):
+                _merge(dst[key], value)
+            else:
+                dst[key] = copy.deepcopy(value)
+
+    _merge(merged, imported_conf)
+    updates = merged.get("updates")
+    if isinstance(updates, dict):
+        channel = updates.get("update_channel")
+        if isinstance(channel, str) and channel.strip().lower() == "dev":
+            updates["update_channel"] = "nightly"
+    return merged
+
+
 # P: multiple nested don't really work: the spacing is not properly adjusted in the parent dialogs
 #    so breaks when longer nested settings on second level
 #    -> signal to resize parent or another spacer workaround?
@@ -237,7 +260,7 @@ class ConfDialog(QDialog):
         self.dict_allowed_values = dict_settings_and_their_allowed_values
         self.conf_gui_type = conf_gui_type
         self.workaround_spacer_height = workaround_spacer_height
-        self.import_setting_text = import_setting_text  # """misc->'use gui config window instead of built-in dialog'"""
+        self.import_setting_text = import_setting_text
         self.import_setting_value = import_setting_value  # False
 
         self.check_input()
@@ -472,16 +495,19 @@ QTextEdit, QListView {{
                             tooltip(msg)
 
     def on_import(self):
-        msg = "Not implemented yet ..."
-        if self.import_setting_text:
-            msg += (
-                f"""\n\nset {self.import_setting_text} to {self.import_setting_value}"""
-                """ and restart and copy it in the regular config, then change the config again and restart again."""
-            )
-        showInfo(msg)
-        # TODO validate that keys from imported match existing fields?
-        #      OR maybe if not matching: just restart dialog with new values?
-        #      what about descriptions and help_texts?
+        content = gui_select_json_file_and_return_content(
+            self, f"Import {self.addon_name} Settings"
+        )
+        if content is None:
+            return
+        try:
+            merged = merge_imported_config(self.default_conf, content)
+        except ValueError as exc:
+            showInfo(str(exc))
+            return
+        self.new_conf = merged
+        self._imported_config = True
+        self.accept()
 
     def on_export(self):
         self.new_conf = self.gui_values__check_and_to_new_conf(self.dialog_dict_with_widgets)
@@ -595,6 +621,10 @@ QTextEdit, QListView {{
         QDialog.reject(self)
 
     def accept(self):
+        if getattr(self, "_imported_config", False):
+            saveGeom(self, self.context)
+            QDialog.accept(self)
+            return
         if self.store_values_from_gui():
             saveGeom(self, self.context)
             QDialog.accept(self)

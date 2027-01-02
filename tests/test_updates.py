@@ -2,6 +2,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import types
@@ -10,7 +11,7 @@ from unittest.mock import ANY, Mock, call, patch
 from zipfile import ZipFile
 
 from src import updater as u
-from tools.package import build, next_nightly_tag
+from tools.package import _git_stable_tags, build, next_nightly_tag
 
 
 def _release(tag, draft=False, prerelease=None):
@@ -397,3 +398,60 @@ class Updates(unittest.TestCase):
                 archive.writestr(name, "bad")
             with self.assertRaises(ValueError):
                 u.install(self.root, buf.getvalue(), "v1.0.0")
+
+    def test_commit_scoped_stable_tags_across_retries(self):
+        with TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+
+            def git(*args):
+                subprocess.check_call(["git", *args], cwd=repo)
+
+            git("init")
+            git("config", "user.name", "Kioku Test")
+            git("config", "user.email", "kioku-test@example.com")
+            git("config", "commit.gpgsign", "false")
+            git("commit", "--allow-empty", "-m", "A")
+            commit_a = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=repo, encoding="utf-8"
+            ).strip()
+            git("tag", "v1.0.0")
+            git("commit", "--allow-empty", "-m", "B")
+            git("tag", "v1.0.1")
+            git("commit", "--allow-empty", "-m", "C")
+            commit_c = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=repo, encoding="utf-8"
+            ).strip()
+
+            with patch("tools.package.ROOT", repo):
+                tags_a = _git_stable_tags(commit_a)
+                self.assertIn("v1.0.0", tags_a)
+                self.assertNotIn("v1.0.1", tags_a)
+                self.assertEqual(
+                    next_nightly_tag(
+                        "1.0.0", 50, stable_tags=_git_stable_tags(commit_a)
+                    ),
+                    "v1.0.1-nightly.50",
+                )
+                tags_c = _git_stable_tags(commit_c)
+                self.assertIn("v1.0.1", tags_c)
+                self.assertEqual(
+                    next_nightly_tag(
+                        "1.0.0", 51, stable_tags=_git_stable_tags(commit_c)
+                    ),
+                    "v1.0.2-nightly.51",
+                )
+
+    def test_git_stable_tags_fail_fast_on_lookup_errors(self):
+        for error in (
+            subprocess.CalledProcessError(1, ["git", "tag"]),
+            OSError("git unavailable"),
+        ):
+            with self.subTest(error=type(error).__name__), patch(
+                "tools.package.subprocess.check_output", side_effect=error
+            ):
+                with self.assertRaises(RuntimeError):
+                    _git_stable_tags()
+
+    def test_git_stable_tags_empty_output_returns_empty_list(self):
+        with patch("tools.package.subprocess.check_output", return_value=""):
+            self.assertEqual(_git_stable_tags(), [])

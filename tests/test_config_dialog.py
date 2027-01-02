@@ -608,3 +608,172 @@ class ConfigRegistrationTests(unittest.TestCase):
         self.assertEqual(len(register.args), 2)
         self.assertIsInstance(register.args[1], ast.Name)
         self.assertEqual(register.args[1].id, "on_settings")
+
+
+_GUI_QT_NAMES = (
+    "QAbstractAnimation",
+    "QCursor",
+    "QDoubleSpinBox",
+    "QFontMetrics",
+    "QFrame",
+    "QGridLayout",
+    "QHBoxLayout",
+    "QKeySequenceEdit",
+    "QLineEdit",
+    "QMenu",
+    "QParallelAnimationGroup",
+    "QPropertyAnimation",
+    "QScrollArea",
+    "QSize",
+    "QSizePolicy",
+    "QSpacerItem",
+    "QSpinBox",
+    "QTextBrowser",
+    "QTextEdit",
+    "QToolButton",
+)
+
+
+def _ensure_gui_config_dialog_importable():
+    try:
+        importlib.import_module("markdown")
+        importlib.import_module("markdown.extensions.md_in_html")
+    except ImportError:
+        markdown = types.ModuleType("markdown")
+        extensions = types.ModuleType("markdown.extensions")
+        md_in_html = types.ModuleType("markdown.extensions.md_in_html")
+        markdown.extensions = extensions
+        extensions.md_in_html = md_in_html
+        sys.modules["markdown"] = markdown
+        sys.modules["markdown.extensions"] = extensions
+        sys.modules["markdown.extensions.md_in_html"] = md_in_html
+
+    aqt = sys.modules.get("aqt") or types.ModuleType("aqt")
+    sys.modules["aqt"] = aqt
+    qt = sys.modules.get("aqt.qt")
+    if qt is None:
+        _install_mock_qt()
+        qt = sys.modules["aqt.qt"]
+    dummy = type("DummyQt", (), {})
+    for name in _GUI_QT_NAMES:
+        if not hasattr(qt, name):
+            setattr(qt, name, dummy)
+    if not hasattr(qt, "Qt"):
+        qt.Qt = _Qt
+    aqt.qt = qt
+
+    if "aqt.theme" not in sys.modules:
+        theme = types.ModuleType("aqt.theme")
+        theme.theme_manager = Mock()
+        sys.modules["aqt.theme"] = theme
+        aqt.theme = theme
+    if "aqt.utils" not in sys.modules:
+        utils = types.ModuleType("aqt.utils")
+        for name in (
+            "askUser",
+            "getFile",
+            "getSaveFile",
+            "openLink",
+            "restoreGeom",
+            "saveGeom",
+            "showInfo",
+            "showText",
+            "tooltip",
+        ):
+            setattr(utils, name, Mock())
+        sys.modules["aqt.utils"] = utils
+        aqt.utils = utils
+    elif not hasattr(sys.modules["aqt.utils"], "openLink"):
+        sys.modules["aqt.utils"].openLink = Mock()
+    if "aqt.webview" not in sys.modules:
+        webview = types.ModuleType("aqt.webview")
+        webview.AnkiWebView = dummy
+        webview.AnkiWebViewKind = dummy
+        sys.modules["aqt.webview"] = webview
+        aqt.webview = webview
+    if not hasattr(aqt, "mw"):
+        aqt.mw = Mock()
+
+
+def _merge_imported_config():
+    _ensure_gui_config_dialog_importable()
+    module = importlib.import_module("src.gui_config_dialog.gui_config_dialog")
+    return module.merge_imported_config
+
+
+class RemovedGuiWindowFlagTests(unittest.TestCase):
+    def test_gui_config_window_flag_absent_from_defaults_and_schema(self):
+        flag = "use gui config window instead of built-in dialog"
+        config_text = (SOURCE / "config.json").read_text(encoding="utf-8")
+        schema_text = (SOURCE / "config.schema.json").read_text(encoding="utf-8")
+        self.assertNotIn(flag, config_text)
+        self.assertNotIn(flag, schema_text)
+
+    def test_on_advanced_settings_passes_empty_import_setting_text(self):
+        tree = ast.parse((SOURCE / "config.py").read_text(encoding="utf-8"))
+        func = next(
+            node
+            for node in tree.body
+            if isinstance(node, ast.FunctionDef) and node.name == "on_advanced_settings"
+        )
+        calls = [
+            node
+            for node in ast.walk(func)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "gui_config_helper"
+        ]
+        self.assertEqual(len(calls), 1)
+        keywords = {keyword.arg: keyword.value for keyword in calls[0].keywords}
+        self.assertIn("import_setting_text", keywords)
+        value = keywords["import_setting_text"]
+        self.assertIsInstance(value, ast.Constant)
+        self.assertEqual(value.value, "")
+
+
+class MergeImportedConfigTests(unittest.TestCase):
+    def test_merge_imported_config_deep_copies_and_recurses_without_mutating(self):
+        merge_imported_config = _merge_imported_config()
+        defaults = {
+            "updates": {"update_channel": "stable", "auto_update": True},
+            "misc": {"mobile mode": "auto", "config dialog style": "CollapsibleSections"},
+            "nested": {"group": {"keep": 1, "replace": 2}},
+        }
+        imported = {
+            "updates": {"update_channel": "nightly"},
+            "nested": {"group": {"replace": 9}},
+            "extra": {"items": [1, 2]},
+        }
+        defaults_snapshot = copy.deepcopy(defaults)
+        imported_snapshot = copy.deepcopy(imported)
+        merged = merge_imported_config(defaults, imported)
+        self.assertEqual(defaults, defaults_snapshot)
+        self.assertEqual(imported, imported_snapshot)
+        self.assertIsNot(merged, defaults)
+        self.assertEqual(merged["updates"]["update_channel"], "nightly")
+        self.assertIs(merged["updates"]["auto_update"], True)
+        self.assertEqual(merged["misc"], defaults["misc"])
+        self.assertEqual(merged["nested"]["group"], {"keep": 1, "replace": 9})
+        self.assertEqual(merged["extra"], {"items": [1, 2]})
+        merged["nested"]["group"]["keep"] = 99
+        merged["extra"]["items"].append(3)
+        merged["misc"]["mobile mode"] = "on"
+        self.assertEqual(defaults, defaults_snapshot)
+        self.assertEqual(imported, imported_snapshot)
+
+    def test_merge_imported_config_normalizes_legacy_dev_channel(self):
+        merge_imported_config = _merge_imported_config()
+        defaults = {"updates": {"update_channel": "stable", "auto_update": True}}
+        for channel in ("dev", "DEV", " Dev "):
+            with self.subTest(channel=channel):
+                merged = merge_imported_config(
+                    defaults, {"updates": {"update_channel": channel}}
+                )
+                self.assertEqual(merged["updates"]["update_channel"], "nightly")
+                self.assertIs(merged["updates"]["auto_update"], True)
+
+    def test_merge_imported_config_rejects_non_dict_imports(self):
+        merge_imported_config = _merge_imported_config()
+        for value in ([], "imported", None, 1):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                merge_imported_config({"updates": {}}, value)
