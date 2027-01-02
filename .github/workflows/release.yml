@@ -45,6 +45,10 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     needs: test
     runs-on: ubuntu-latest
+    # One at a time, so each run sees the tags of every Nightly published before it.
+    concurrency:
+      group: publish-nightly
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
@@ -56,9 +60,14 @@ jobs:
           python-version: '3.12'
       - run: |
           TAG="$(python tools/package.py --nightly-tag "$GITHUB_RUN_NUMBER")"
+          if [ -z "$TAG" ]; then
+            echo "::notice::Skipped. A Nightly with newer code is already published."
+            exit 0
+          fi
           python tools/package.py "$TAG" dist
           echo "TAG=$TAG" >> "$GITHUB_ENV"
-      - env:
+      - if: env.TAG != ''
+        env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "$TAG" --json isDraft,isPrerelease,targetCommitish > "$RUNNER_TEMP/nightly-release.json"; then

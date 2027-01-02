@@ -1,4 +1,3 @@
-import copy
 import datetime
 from functools import reduce
 import json
@@ -47,6 +46,7 @@ from aqt.utils import (
 from aqt.webview import AnkiWebView, AnkiWebViewKind
 
 from .. import ADDON_NAME
+from ..config_validation import ignored_settings_message, import_config
 from .auto_resizing_text_widget import AutoResizingTextEdit, AutoResizingTextBrowser
 from .collapsible_section_for_qwidget import CollapsibleSection
 
@@ -79,6 +79,8 @@ def gui_select_json_file_and_return_content(parent, window_title):
     except:
         showInfo("Aborting. Error while reading file.")
     else:
+        if content is None:  # the file contains null, None here means that no file was selected
+            showInfo("Aborting. The file contains no settings.")
         return content
 
 
@@ -184,28 +186,6 @@ def get_nested_value(source_dict, keys):
         return reduce(getitem, keys, source_dict)
     except KeyError:
         return None
-
-
-def merge_imported_config(default_conf, imported_conf) -> dict:
-    """Merge an imported JSON object onto addon defaults without a live dialog."""
-    if not isinstance(imported_conf, dict):
-        raise ValueError("Imported configuration must be a JSON object.")
-    merged = copy.deepcopy(default_conf) if isinstance(default_conf, dict) else {}
-
-    def _merge(dst, src):
-        for key, value in src.items():
-            if isinstance(value, dict) and isinstance(dst.get(key), dict):
-                _merge(dst[key], value)
-            else:
-                dst[key] = copy.deepcopy(value)
-
-    _merge(merged, imported_conf)
-    updates = merged.get("updates")
-    if isinstance(updates, dict):
-        channel = updates.get("update_channel")
-        if isinstance(channel, str) and channel.strip().lower() == "dev":
-            updates["update_channel"] = "nightly"
-    return merged
 
 
 # P: multiple nested don't really work: the spacing is not properly adjusted in the parent dialogs
@@ -501,11 +481,12 @@ QTextEdit, QListView {{
         if content is None:
             return
         try:
-            merged = merge_imported_config(self.default_conf, content)
+            self.new_conf, ignored = import_config(self.conf, self.default_conf, content, self.schema)
         except ValueError as exc:
-            showInfo(str(exc))
+            showInfo(str(exc), parent=self, textFormat="plain")
             return
-        self.new_conf = merged
+        if ignored:
+            showInfo(ignored_settings_message(ignored), parent=self, textFormat="plain")
         self._imported_config = True
         self.accept()
 

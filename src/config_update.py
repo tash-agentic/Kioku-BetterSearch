@@ -4,6 +4,7 @@ from aqt import mw
 from aqt.utils import showInfo
 
 from . import ADDON_NAME
+from .config_validation import repair_config, same_config, shipped_config
 from .filter_logic import backfill_missing_nested_keys
 
 
@@ -126,9 +127,16 @@ def maybe_update_config():
     if not isinstance(default_conf, dict):
         return
 
-    if all(isinstance(val, dict) for val in old_conf.values()):
-        new_conf, changed = backfill_missing_nested_keys(old_conf, default_conf)
-        if changed:
+    # Only the flat format from before 2024-04 needs a rebuild from the defaults. Any other
+    # stray value must not reset the user's settings.
+    is_flat_format = any(
+        key in old_conf_up_to_202303_to_new_conf_dict and not isinstance(val, dict)
+        for key, val in old_conf.items()
+    )
+    if not is_flat_format:
+        repaired = repair_config(old_conf, *shipped_config())
+        new_conf, _ = backfill_missing_nested_keys(repaired, default_conf)
+        if not same_config(new_conf, old_conf):
             mw.addonManager.writeConfig(__name__, new_conf)
         return
 

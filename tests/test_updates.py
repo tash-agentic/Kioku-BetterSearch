@@ -11,13 +11,104 @@ from unittest.mock import ANY, Mock, call, patch
 from zipfile import ZipFile
 
 from src import updater as u
-from tools.package import _git_stable_tags, build, next_nightly_tag
+from tools.package import _git_stable_tags, build, main, next_nightly_tag, nightly_release_tag
 
 
 def _release(tag, draft=False, prerelease=None):
     if prerelease is None:
         prerelease = "-nightly." in tag or "-dev." in tag
     return dict(tag_name=tag, draft=draft, prerelease=prerelease)
+
+
+class NightlyRetryTests(unittest.TestCase):
+    """Retried workflow runs, checked against real Git history."""
+
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = Path(tmp.name)
+        self.git("init")
+        self.git("config", "user.name", "Kioku Test")
+        self.git("config", "user.email", "kioku-test@example.com")
+        self.git("config", "commit.gpgsign", "false")
+        self.git("config", "tag.gpgsign", "false")
+        patcher = patch("tools.package.ROOT", self.repo)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.base = self.commit("base")
+        self.git("tag", "v1.0.0", self.base)
+
+    def git(self, *args):
+        return subprocess.check_output(
+            ["git", *args], cwd=self.repo, encoding="utf-8", stderr=subprocess.DEVNULL
+        ).strip()
+
+    def commit(self, name):
+        self.git("commit", "--allow-empty", "-m", name)
+        return self.git("rev-parse", "HEAD")
+
+    def publish(self, commit, run):
+        tag = nightly_release_tag("1.0.0", run, commit)
+        if tag and tag not in self.git("tag").splitlines():
+            self.git("tag", tag, commit)
+        return tag
+
+    def test_retry_after_stable_tag_never_outranks_newer_nightly(self):
+        # The stable tag may land on the retried commit itself or on one of its ancestors.
+        for stable_on_ancestor in (False, True):
+            with self.subTest(stable_on_ancestor=stable_on_ancestor):
+                self.setUp()
+                ancestor = self.commit("ancestor")
+                old = self.commit("old")
+                new = self.commit("new")
+                self.assertEqual(self.publish(old, 50), "v1.0.1-nightly.50")
+                self.assertEqual(self.publish(new, 51), "v1.0.1-nightly.51")
+                self.git("tag", "v1.0.1", ancestor if stable_on_ancestor else old)
+                self.assertIsNone(self.publish(old, 50))
+                self.assertEqual(self.publish(new, 51), "v1.0.1-nightly.51")
+                newest = self.commit("newest")
+                self.assertEqual(self.publish(newest, 52), "v1.0.2-nightly.52")
+
+    def test_first_attempt_that_never_published_is_skipped_once_superseded(self):
+        old = self.commit("old")
+        new = self.commit("new")
+        self.publish(new, 51)
+        self.git("tag", "v1.0.1", old)
+        self.assertIsNone(self.publish(old, 50))
+
+    def test_late_run_still_publishes_when_newer_commit_has_no_nightly(self):
+        old = self.commit("old")
+        new = self.commit("new")
+        self.git("tag", "v1.0.1", old)
+        first, second = self.publish(old, 50), self.publish(new, 51)
+        self.assertEqual((first, second), ("v1.0.2-nightly.50", "v1.0.2-nightly.51"))
+        self.assertLess(u.version(first), u.version(second))
+
+    def test_retry_keeps_published_tag_without_newer_nightly(self):
+        only = self.commit("only")
+        self.publish(only, 50)
+        self.git("tag", "v1.0.1", only)
+        self.assertEqual(self.publish(only, 50), "v1.0.1-nightly.50")
+
+    def test_legacy_and_unrelated_tags_do_not_block_publishing(self):
+        old = self.commit("old")
+        new = self.commit("new")
+        for tag in ("v1.0.0-dev.9", "v9-nightly.x", "v1.0.1"):
+            self.git("tag", tag, new)
+        self.assertEqual(self.publish(old, 50), "v1.0.1-nightly.50")
+
+    def test_command_prints_nothing_when_superseded(self):
+        (self.repo / "src").mkdir()
+        (self.repo / "src" / "version.txt").write_text("1.0.0", encoding="utf-8")
+        old = self.commit("old")
+        self.publish(self.commit("new"), 51)
+        for ref, expected in (("HEAD", "v1.0.1-nightly.51\n"), (old, "")):
+            self.git("checkout", "--detach", ref)
+            with self.subTest(ref=ref), patch("sys.stdout", new_callable=io.StringIO) as out, patch(
+                "sys.stderr", new_callable=io.StringIO
+            ):
+                main(["--nightly-tag", "51"])
+                self.assertEqual(out.getvalue(), expected)
 
 
 class Updates(unittest.TestCase):

@@ -8,6 +8,7 @@ import sys
 import types
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 SOURCE = Path(__file__).resolve().parents[1] / "src"
@@ -695,12 +696,6 @@ def _ensure_gui_config_dialog_importable():
         aqt.mw = Mock()
 
 
-def _merge_imported_config():
-    _ensure_gui_config_dialog_importable()
-    module = importlib.import_module("src.gui_config_dialog.gui_config_dialog")
-    return module.merge_imported_config
-
-
 class RemovedGuiWindowFlagTests(unittest.TestCase):
     def test_gui_config_window_flag_absent_from_defaults_and_schema(self):
         flag = "use gui config window instead of built-in dialog"
@@ -731,49 +726,127 @@ class RemovedGuiWindowFlagTests(unittest.TestCase):
         self.assertEqual(value.value, "")
 
 
-class MergeImportedConfigTests(unittest.TestCase):
-    def test_merge_imported_config_deep_copies_and_recurses_without_mutating(self):
-        merge_imported_config = _merge_imported_config()
-        defaults = {
-            "updates": {"update_channel": "stable", "auto_update": True},
-            "misc": {"mobile mode": "auto", "config dialog style": "CollapsibleSections"},
-            "nested": {"group": {"keep": 1, "replace": 2}},
-        }
-        imported = {
-            "updates": {"update_channel": "nightly"},
-            "nested": {"group": {"replace": 9}},
-            "extra": {"items": [1, 2]},
-        }
-        defaults_snapshot = copy.deepcopy(defaults)
-        imported_snapshot = copy.deepcopy(imported)
-        merged = merge_imported_config(defaults, imported)
-        self.assertEqual(defaults, defaults_snapshot)
-        self.assertEqual(imported, imported_snapshot)
-        self.assertIsNot(merged, defaults)
-        self.assertEqual(merged["updates"]["update_channel"], "nightly")
-        self.assertIs(merged["updates"]["auto_update"], True)
-        self.assertEqual(merged["misc"], defaults["misc"])
-        self.assertEqual(merged["nested"]["group"], {"keep": 1, "replace": 9})
-        self.assertEqual(merged["extra"], {"items": [1, 2]})
-        merged["nested"]["group"]["keep"] = 99
-        merged["extra"]["items"].append(3)
-        merged["misc"]["mobile mode"] = "on"
-        self.assertEqual(defaults, defaults_snapshot)
-        self.assertEqual(imported, imported_snapshot)
+class ImportActionTests(unittest.TestCase):
+    """The Import menu entry of Advanced Settings, from the chosen file to the saved result."""
 
-    def test_merge_imported_config_normalizes_legacy_dev_channel(self):
-        merge_imported_config = _merge_imported_config()
-        defaults = {"updates": {"update_channel": "stable", "auto_update": True}}
-        for channel in ("dev", "DEV", " Dev "):
-            with self.subTest(channel=channel):
-                merged = merge_imported_config(
-                    defaults, {"updates": {"update_channel": channel}}
+    def setUp(self):
+        _ensure_gui_config_dialog_importable()
+        self.module = importlib.import_module("src.gui_config_dialog.gui_config_dialog")
+        self.defaults = json.loads((SOURCE / "config.json").read_text(encoding="utf-8"))
+        self.schema = json.loads((SOURCE / "config.schema.json").read_text(encoding="utf-8"))
+        self.current = copy.deepcopy(self.defaults)
+        self.current["updates"] = {"auto_update": False, "update_channel": "nightly"}
+
+    def run_import(self, content):
+        dialog = types.SimpleNamespace(
+            addon_name="Kioku BetterSearch",
+            conf=copy.deepcopy(self.current),
+            default_conf=copy.deepcopy(self.defaults),
+            schema=self.schema,
+            accept=Mock(),
+        )
+        with patch.object(
+            self.module, "gui_select_json_file_and_return_content", return_value=content
+        ), patch.object(self.module, "showInfo") as show_info:
+            self.module.ConfDialog.on_import(dialog)
+        return dialog, show_info
+
+    def test_invalid_empty_or_unrelated_files_save_nothing(self):
+        for content in ({"misc": "oops"}, {}, [], "text", {"something": {"else": 1}},
+                        {"updates": {"update_channel": "beta"}}):
+            with self.subTest(content=content):
+                dialog, show_info = self.run_import(content)
+                dialog.accept.assert_not_called()
+                self.assertFalse(hasattr(dialog, "new_conf"))
+                self.assertFalse(hasattr(dialog, "_imported_config"))
+                show_info.assert_called_once()
+                self.assertIn("Nothing was imported", show_info.call_args.args[0])
+
+    def test_cancelled_file_selection_changes_nothing(self):
+        dialog, show_info = self.run_import(None)
+        dialog.accept.assert_not_called()
+        show_info.assert_not_called()
+        self.assertFalse(hasattr(dialog, "new_conf"))
+
+    def test_partial_import_keeps_other_current_settings(self):
+        dialog, show_info = self.run_import({"misc": {"mobile mode": "on"}})
+        dialog.accept.assert_called_once_with()
+        show_info.assert_not_called()
+        expected = copy.deepcopy(self.current)
+        expected["misc"]["mobile mode"] = "on"
+        self.assertEqual(dialog.new_conf, expected)
+
+    def test_unknown_entries_are_reported_and_the_rest_is_imported(self):
+        dialog, show_info = self.run_import({"misc": {"mobile mode": "on", "old": 1}, "gone": 2})
+        dialog.accept.assert_called_once_with()
+        self.assertNotIn("old", dialog.new_conf["misc"])
+        self.assertNotIn("gone", dialog.new_conf)
+        message = show_info.call_args.args[0]
+        self.assertIn("misc > old", message)
+        self.assertIn("gone", message)
+
+    def test_file_containing_null_is_reported(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.json"
+            path.write_text("null", encoding="utf-8")
+            with patch.object(self.module, "getFile", return_value=str(path)), patch.object(
+                self.module, "showInfo"
+            ) as show_info:
+                self.assertIsNone(
+                    self.module.gui_select_json_file_and_return_content(None, "Import")
                 )
-                self.assertEqual(merged["updates"]["update_channel"], "nightly")
-                self.assertIs(merged["updates"]["auto_update"], True)
+            show_info.assert_called_once()
 
-    def test_merge_imported_config_rejects_non_dict_imports(self):
-        merge_imported_config = _merge_imported_config()
-        for value in ([], "imported", None, 1):
-            with self.subTest(value=value), self.assertRaises(ValueError):
-                merge_imported_config({"updates": {}}, value)
+
+class StartupMigrationTests(unittest.TestCase):
+    def setUp(self):
+        _ensure_gui_config_dialog_importable()
+        self.module = importlib.import_module("src.config_update")
+        self.defaults = json.loads((SOURCE / "config.json").read_text(encoding="utf-8"))
+
+    def migrate(self, conf):
+        mw = Mock()
+        mw.addonManager.getConfig.return_value = conf
+        mw.addonManager.addonConfigDefaults.return_value = copy.deepcopy(self.defaults)
+        with patch.object(self.module, "mw", mw), patch.object(self.module, "showInfo"):
+            self.module.maybe_update_config()
+        if not mw.addonManager.writeConfig.called:
+            return None
+        mw.addonManager.writeConfig.assert_called_once()
+        return mw.addonManager.writeConfig.call_args.args[1]
+
+    def test_valid_settings_are_not_rewritten(self):
+        self.assertIsNone(self.migrate(copy.deepcopy(self.defaults)))
+
+    def test_removed_switch_and_old_channel_name_are_migrated(self):
+        conf = copy.deepcopy(self.defaults)
+        conf["misc"]["use gui config window instead of built-in dialog"] = True
+        conf["updates"]["update_channel"] = "dev"
+        expected = copy.deepcopy(self.defaults)
+        expected["updates"]["update_channel"] = "nightly"
+        self.assertEqual(self.migrate(conf), expected)
+
+    def test_malformed_values_do_not_reset_other_settings(self):
+        for broken in ({"misc": "oops"}, {"stray": 1}, {"misc": None}):
+            with self.subTest(broken=broken):
+                conf = copy.deepcopy(self.defaults)
+                conf["updates"] = {"auto_update": False, "update_channel": "nightly"}
+                conf["browser shortcuts"]["Multiline Dialog: shortcut: open window"] = "Alt+x"
+                expected = copy.deepcopy(conf)
+                conf.update(broken)
+                written = self.migrate(conf)
+                result = conf if written is None else written
+                for group in ("updates", "browser shortcuts", "misc"):
+                    self.assertEqual(result[group], expected[group])
+
+    def test_wrong_type_that_equals_the_default_is_still_saved(self):
+        conf = copy.deepcopy(self.defaults)
+        conf["updates"]["auto_update"] = 1
+        self.assertIs(self.migrate(conf)["updates"]["auto_update"], True)
+
+    def test_flat_format_is_still_converted(self):
+        conf = copy.deepcopy(self.defaults)
+        conf["lines shown in filter dialog"] = 42
+        written = self.migrate(conf)
+        self.assertEqual(written["filter dialog"]["filter dialog: lines shown"], 42)
+        self.assertNotIn("lines shown in filter dialog", written)
