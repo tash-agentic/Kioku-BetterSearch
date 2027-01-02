@@ -1,3 +1,4 @@
+import ast
 import hashlib
 import io
 import json
@@ -8,6 +9,7 @@ from tempfile import TemporaryDirectory
 import types
 import unittest
 from unittest.mock import ANY, Mock, call, patch
+from urllib.error import HTTPError
 from zipfile import ZipFile
 
 from src import updater as u
@@ -546,3 +548,79 @@ class Updates(unittest.TestCase):
     def test_git_stable_tags_empty_output_returns_empty_list(self):
         with patch("tools.package.subprocess.check_output", return_value=""):
             self.assertEqual(_git_stable_tags(), [])
+
+    def test_packaged_addon_resolves_all_relative_imports(self):
+        package_path = build("v1.0.1-nightly.99", self.base)
+        with ZipFile(package_path) as archive:
+            names = set(archive.namelist())
+            self.assertIn("form_date_dialog.py", names)
+            self.assertIn("form_search_box.py", names)
+
+            missing = []
+            for name in sorted(names):
+                if not name.endswith(".py"):
+                    continue
+                tree = ast.parse(archive.read(name).decode("utf-8"), filename=name)
+                parts = Path(name).parts[:-1]
+                for node in ast.walk(tree):
+                    if not isinstance(node, ast.ImportFrom) or node.level == 0:
+                        continue
+                    up = node.level - 1
+                    if up > len(parts):
+                        missing.append(f"{name}: relative import escapes package")
+                        continue
+                    base_parts = parts[: len(parts) - up]
+                    if node.module:
+                        target_parts = base_parts + tuple(node.module.split("."))
+                        candidates = [
+                            "/".join(target_parts) + ".py",
+                            "/".join(target_parts + ("__init__.py",)),
+                        ]
+                        if not any(c in names for c in candidates):
+                            missing.append(f"{name}: unresolved from {'.' * node.level}{node.module}")
+                    else:
+                        for alias in node.names:
+                            if alias.name == "*":
+                                continue
+                            target_parts = base_parts + (alias.name,)
+                            candidates = [
+                                "/".join(target_parts) + ".py",
+                                "/".join(target_parts + ("__init__.py",)),
+                            ]
+                            if not any(c in names for c in candidates):
+                                # Could be an attribute imported from the package's __init__.py
+                                init_name = "/".join(base_parts + ("__init__.py",))
+                                if init_name not in names:
+                                    missing.append(f"{name}: unresolved from {'.' * node.level} import {alias.name}")
+                                    continue
+                                init_src = archive.read(init_name).decode("utf-8")
+                                if alias.name not in init_src:
+                                    missing.append(f"{name}: unresolved from {'.' * node.level} import {alias.name}")
+            self.assertEqual(missing, [], f"Broken relative imports in packaged add-on: {missing}")
+
+    def test_unpack_rejects_missing_ui_forms(self):
+        package_path = build("v1.0.1-nightly.99", self.base)
+        for omit in ("form_date_dialog.py", "form_search_box.py"):
+            buf = io.BytesIO()
+            with ZipFile(package_path) as src_zip, ZipFile(buf, "w") as dst_zip:
+                for entry in src_zip.infolist():
+                    if entry.filename != omit:
+                        dst_zip.writestr(entry, src_zip.read(entry))
+            with self.subTest(omit=omit), TemporaryDirectory() as dest:
+                with self.assertRaises(ValueError):
+                    u.unpack(buf.getvalue(), Path(dest), "v1.0.1-nightly.99")
+
+    def test_stable_candidate_handles_404_when_no_stable_release_exists(self):
+        err_404 = HTTPError(u.API + "/latest", 404, "Not Found", hdrs=None, fp=io.BytesIO())
+        try:
+            with patch.object(u, "fetch", side_effect=err_404):
+                self.assertIsNone(u.candidate("stable", "v1.0.0"))
+        finally:
+            err_404.close()
+        err_500 = HTTPError(u.API + "/latest", 500, "Server Error", hdrs=None, fp=io.BytesIO())
+        try:
+            with patch.object(u, "fetch", side_effect=err_500):
+                with self.assertRaises(HTTPError):
+                    u.candidate("stable", "v1.0.0")
+        finally:
+            err_500.close()
