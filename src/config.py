@@ -1,3 +1,5 @@
+import copy
+
 from aqt import mw
 
 
@@ -43,6 +45,7 @@ def wcs(key, new_val, addnew=False):
 
 
 from . import ADDON_NAME
+from .config_dialog import open_config_dialog
 from .gui_config_dialog import gui_config_helper
 
 
@@ -82,13 +85,20 @@ explanations_dict = {
 # with tuples is simpler than a nested dict that mirrors your full conf
 # or reading from a config.schema.json
 allowed_values_dict = {
-    ("updates", "update_channel"): ["stable", "dev"],
+    ("updates", "update_channel"): ["stable", "nightly"],
     ("misc", "config dialog style"): ["GroupBoxes", "CollapsibleSections"],
     ("misc", "mobile mode"): ["auto", "on", "off"],
 }
 
 
-def on_settings():
+def on_advanced_settings():
+    conf = mw.addonManager.getConfig(__name__)
+    if isinstance(conf, dict) and isinstance(conf.get("updates"), dict):
+        channel = conf["updates"].get("update_channel")
+        if isinstance(channel, str) and channel.strip().lower() == "dev":
+            conf = copy.deepcopy(conf)
+            conf["updates"]["update_channel"] = "nightly"
+            mw.addonManager.writeConfig(__name__, conf)
     gui_config_helper(
         text_above="",
         text_below="",
@@ -101,10 +111,18 @@ def on_settings():
         dict_settings_and_their_allowed_values=allowed_values_dict,
         workaround_spacer_height=125,
         conf_gui_type=gc(["misc", "config dialog style"]),  # allowed: "CollapsibleSections" (default), "GroupBoxes"
-        import_setting_text="""misc->'use gui config window instead of built-in dialog'""",
+        import_setting_text="",
         import_setting_value=False,
     )
 
 
-if gc(["misc", "use gui config window instead of built-in dialog"]):
-    mw.addonManager.setConfigAction(__name__, on_settings)
+def on_settings():
+    open_config_dialog(
+        parent=mw,
+        addon_manager=mw.addonManager,
+        module_name=__name__,
+        on_advanced=on_advanced_settings,
+    )
+
+
+mw.addonManager.setConfigAction(__name__, on_settings)

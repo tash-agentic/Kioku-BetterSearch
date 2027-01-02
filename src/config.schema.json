@@ -7,7 +7,12 @@
             "type": "object",
             "properties": {
                 "auto_update": {"type": "boolean", "default": true},
-                "update_channel": {"type": "string", "enum": ["stable", "dev"], "default": "stable"}
+                "update_channel": {
+                    "type": "string",
+                    "enum": ["stable", "nightly"],
+                    "default": "stable",
+                    "description": "Recommended: regular users should stay on the stable update channel. Nightly releases are published automatically from new pull requests and may include experimental changes."
+                }
             }
         },
         "browser shortcuts": {
@@ -278,11 +283,6 @@
                     "type": "string",
                     "enum": ["auto", "on", "off"],
                     "default": "auto"
-                },
-                "use gui config window instead of built-in dialog": {
-                    "type": "boolean",
-                    "default": true,
-                    "description": ""
                 }
             }
         },

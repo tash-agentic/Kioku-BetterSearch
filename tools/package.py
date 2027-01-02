@@ -2,6 +2,7 @@
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 from zipfile import ZipFile, ZIP_DEFLATED
@@ -9,6 +10,49 @@ from zipfile import ZipFile, ZIP_DEFLATED
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from updater import ASSET, version
+
+_BASE_VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+
+
+def next_nightly_tag(base_version: str, run_number: int, stable_tags=None) -> str:
+    if type(run_number) is not int or run_number < 1:
+        raise ValueError("invalid run number")
+    if not isinstance(base_version, str):
+        raise ValueError("invalid base version")
+    text = base_version.strip()
+    if text.startswith("v"):
+        text = text[1:]
+    match = _BASE_VERSION.fullmatch(text)
+    if not match:
+        raise ValueError("invalid base version")
+    best_major, best_minor, best_patch = (int(part) for part in match.groups())
+    if stable_tags is not None:
+        for tag in stable_tags:
+            try:
+                key = version(tag)
+            except (TypeError, ValueError):
+                continue
+            if not key[3]:
+                continue
+            candidate = (key[0], key[1], key[2])
+            if candidate > (best_major, best_minor, best_patch):
+                best_major, best_minor, best_patch = candidate
+    tag = f"v{best_major}.{best_minor}.{best_patch + 1}-nightly.{run_number}"
+    version(tag)
+    return tag
+
+
+def _git_stable_tags(ref="HEAD"):
+    try:
+        output = subprocess.check_output(
+            ["git", "tag", "--merged", ref, "--list", "v*"],
+            cwd=ROOT,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise RuntimeError(f"failed to list merged git tags for {ref}: {exc}") from exc
+    return [line.strip() for line in output.splitlines() if line.strip()]
 
 
 def build(tag, output):
@@ -35,5 +79,22 @@ def build(tag, output):
     return package
 
 
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["--nightly-tag"]:
+        if len(argv) != 2:
+            raise SystemExit("usage: python tools/package.py --nightly-tag <run_number>")
+        try:
+            run_number = int(argv[1])
+        except ValueError as exc:
+            raise SystemExit("invalid run number") from exc
+        base_version = (ROOT / "src" / "version.txt").read_text(encoding="utf-8")
+        print(next_nightly_tag(base_version, run_number, stable_tags=_git_stable_tags()))
+        return
+    if len(argv) != 2:
+        raise SystemExit("usage: python tools/package.py <tag> <output_dir>")
+    build(argv[0], Path(argv[1]))
+
+
 if __name__ == "__main__":
-    build(sys.argv[1], Path(sys.argv[2]))
+    main()
