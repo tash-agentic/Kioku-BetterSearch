@@ -49,6 +49,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -59,8 +61,32 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          if gh release view "$TAG" --json isDraft,isPrerelease,targetCommitish > "$RUNNER_TEMP/nightly-release.json"; then
+            IS_DRAFT="$(python3 - <<'PY'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          data = json.loads((Path(os.environ["RUNNER_TEMP"]) / "nightly-release.json").read_text(encoding="utf-8"))
+          tag = os.environ["TAG"]
+          sha = os.environ["GITHUB_SHA"]
+          if data.get("isPrerelease") is not True or data.get("targetCommitish") != sha:
+              print(
+                  f"Nightly release {tag} does not match this commit "
+                  f"(isPrerelease={data.get('isPrerelease')!r}, "
+                  f"targetCommitish={data.get('targetCommitish')!r}, expected SHA {sha}); "
+                  "refusing to clobber.",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+          print("true" if data.get("isDraft") is True else "false")
+          PY
+          )"
             gh release upload "$TAG" dist/* --clobber
+            if [ "$IS_DRAFT" = "true" ]; then
+              gh release edit "$TAG" --draft=false --prerelease --latest=false
+            fi
           else
             gh release create "$TAG" --target "$GITHUB_SHA" --title "Nightly $TAG" --prerelease --latest=false --generate-notes dist/*
           fi

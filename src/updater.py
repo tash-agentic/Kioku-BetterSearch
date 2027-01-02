@@ -2,6 +2,7 @@
 import hashlib
 import io
 import json
+import logging
 from pathlib import Path
 import re
 import shutil
@@ -16,6 +17,7 @@ API = "https://api.github.com/repos/" + REPO + "/releases"
 ASSET = "kioku-better-search.ankiaddon"
 LIMIT = 8 * 1024 * 1024
 LOCK = threading.Lock()
+LOG = logging.getLogger(__name__)
 
 
 def normalize_channel(value):
@@ -156,9 +158,17 @@ def check(channel, manual=False):
         install(ROOT, download(tag), tag)
         return f"Kioku BetterSearch {tag} installed. Restart Anki to use it."
     except Exception:
+        LOG.exception("Update check failed")
         return "Could not check or install the update. Please retry later." if manual else None
     finally:
         LOCK.release()
+
+
+def _run_in_background(taskman, task, on_done):
+    try:
+        taskman.run_in_background(task, on_done, uses_collection=False)
+    except TypeError:
+        taskman.run_in_background(task, on_done)
 
 
 def start(mw):
@@ -178,11 +188,14 @@ def start(mw):
                 try:
                     message = future.result()
                 except Exception:
+                    LOG.exception("Update check task failed")
+                    if manual:
+                        showInfo("Could not check or install the update. Please retry later.")
                     return
                 if message:
                     showInfo(message)
 
-            mw.taskman.run_in_background(lambda: check(channel, manual), on_done)
+            _run_in_background(mw.taskman, lambda: check(channel, manual), on_done)
         else:
             threading.Thread(target=check, args=(channel, manual), daemon=False).start()
 

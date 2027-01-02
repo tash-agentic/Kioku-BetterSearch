@@ -27,7 +27,7 @@ def _accept_tag(tag):
             raise
 
 
-def next_nightly_tag(base_version: str, run_number: int) -> str:
+def next_nightly_tag(base_version: str, run_number: int, stable_tags=None) -> str:
     if type(run_number) is not int or run_number < 1:
         raise ValueError("invalid run number")
     if not isinstance(base_version, str):
@@ -38,10 +38,34 @@ def next_nightly_tag(base_version: str, run_number: int) -> str:
     match = _BASE_VERSION.fullmatch(text)
     if not match:
         raise ValueError("invalid base version")
-    major, minor, patch = (int(part) for part in match.groups())
-    tag = f"v{major}.{minor}.{patch + 1}-nightly.{run_number}"
+    best_major, best_minor, best_patch = (int(part) for part in match.groups())
+    if stable_tags is not None:
+        for tag in stable_tags:
+            try:
+                key = version(tag)
+            except (TypeError, ValueError):
+                continue
+            if not key[3]:
+                continue
+            candidate = (key[0], key[1], key[2])
+            if candidate > (best_major, best_minor, best_patch):
+                best_major, best_minor, best_patch = candidate
+    tag = f"v{best_major}.{best_minor}.{best_patch + 1}-nightly.{run_number}"
     _accept_tag(tag)
     return tag
+
+
+def _git_stable_tags():
+    try:
+        output = subprocess.check_output(
+            ["git", "tag", "--list", "v*"],
+            cwd=ROOT,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [line.strip() for line in output.splitlines() if line.strip()]
 
 
 def build(tag, output):
@@ -78,7 +102,7 @@ def main(argv=None):
         except ValueError as exc:
             raise SystemExit("invalid run number") from exc
         base_version = (ROOT / "src" / "version.txt").read_text(encoding="utf-8")
-        print(next_nightly_tag(base_version, run_number))
+        print(next_nightly_tag(base_version, run_number, stable_tags=_git_stable_tags()))
         return
     if len(argv) != 2:
         raise SystemExit("usage: python tools/package.py <tag> <output_dir>")

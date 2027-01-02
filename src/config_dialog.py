@@ -174,11 +174,25 @@ class BetterSearchConfigDialog(QDialog):
         )
 
     def _open_advanced(self):
-        if self._on_advanced is not None:
-            self._on_advanced()
-            if self._reload_config is not None:
-                self._config = self._reload_config()
-                self._load_general_settings()
+        if self._on_advanced is None:
+            return
+        before = self._reload_config() if self._reload_config is not None else self._config
+        self._on_advanced()
+        if self._reload_config is None:
+            return
+        after = self._reload_config()
+        if after == before:
+            return
+        self._config = after
+        before_general = extract_general_settings(before)
+        after_general = extract_general_settings(after)
+        if after_general["update_channel"] != before_general["update_channel"]:
+            index = self.update_channel_combo.findData(after_general["update_channel"])
+            if index < 0:
+                index = self.update_channel_combo.findData(DEFAULT_UPDATE_CHANNEL)
+            self.update_channel_combo.setCurrentIndex(max(index, 0))
+        if after_general["auto_update"] != before_general["auto_update"]:
+            self.auto_update_checkbox.setChecked(after_general["auto_update"])
 
 
 def open_config_dialog(parent=None, addon_manager=None, module_name=None, on_advanced=None):

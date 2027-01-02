@@ -451,6 +451,133 @@ class ConfigDialogUiTests(unittest.TestCase):
         self.assertEqual(written["misc"], {"mobile mode": "auto"})
         self.assertEqual(current["updates"]["update_channel"], "stable")
 
+    def _select_nightly_and_disable_auto_update(self, dialog):
+        dialog.update_channel_combo.setCurrentIndex(
+            dialog.update_channel_combo.findData("nightly")
+        )
+        dialog.auto_update_checkbox.setChecked(False)
+
+    def test_advanced_cancel_preserves_unsaved_general_edits(self):
+        stored = {
+            "updates": {"update_channel": "stable", "auto_update": True},
+            "misc": {"mobile mode": "auto"},
+        }
+        dialog = dialog_mod.BetterSearchConfigDialog(
+            config=copy.deepcopy(stored),
+            on_advanced=lambda: None,
+            reload_config=lambda: copy.deepcopy(stored),
+        )
+        self._select_nightly_and_disable_auto_update(dialog)
+        dialog._open_advanced()
+        self.assertEqual(dialog.update_channel_combo.currentData(), "nightly")
+        self.assertFalse(dialog.auto_update_checkbox.isChecked())
+
+    def test_advanced_unrelated_save_preserves_general_edits_and_writes_both(self):
+        manager = Mock()
+        stored = {
+            "updates": {"update_channel": "stable", "auto_update": True},
+            "misc": {"mobile mode": "auto"},
+        }
+        manager.getConfig.side_effect = lambda _name: copy.deepcopy(stored)
+
+        def save_unrelated_key():
+            stored["misc"]["mobile mode"] = "on"
+
+        def accept_after_advanced(dialog):
+            self._select_nightly_and_disable_auto_update(dialog)
+            dialog._open_advanced()
+            self.assertEqual(dialog.update_channel_combo.currentData(), "nightly")
+            self.assertFalse(dialog.auto_update_checkbox.isChecked())
+            return True
+
+        with patch.object(dialog_mod.BetterSearchConfigDialog, "exec", accept_after_advanced):
+            dialog_mod.open_config_dialog(
+                addon_manager=manager,
+                module_name="kioku_bettersearch",
+                on_advanced=save_unrelated_key,
+            )
+        manager.writeConfig.assert_called_once()
+        written = manager.writeConfig.call_args.args[1]
+        self.assertEqual(written["updates"]["update_channel"], "nightly")
+        self.assertIs(written["updates"]["auto_update"], False)
+        self.assertEqual(written["misc"]["mobile mode"], "on")
+
+    def test_advanced_update_changes_reflect_in_general(self):
+        stored = {
+            "updates": {"update_channel": "stable", "auto_update": True},
+        }
+
+        def reload_config():
+            return copy.deepcopy(stored)
+
+        def change_channel():
+            stored["updates"]["update_channel"] = "nightly"
+
+        dialog = dialog_mod.BetterSearchConfigDialog(
+            config=reload_config(),
+            on_advanced=change_channel,
+            reload_config=reload_config,
+        )
+        dialog._open_advanced()
+        self.assertEqual(dialog.update_channel_combo.currentData(), "nightly")
+        self.assertTrue(dialog.auto_update_checkbox.isChecked())
+
+        def change_auto_update():
+            stored["updates"]["auto_update"] = False
+
+        dialog._on_advanced = change_auto_update
+        dialog._open_advanced()
+        self.assertEqual(dialog.update_channel_combo.currentData(), "nightly")
+        self.assertFalse(dialog.auto_update_checkbox.isChecked())
+
+
+class AdvancedSettingsNormalizationTests(unittest.TestCase):
+    def test_on_advanced_settings_normalizes_legacy_dev_before_helper(self):
+        mw = Mock()
+        stored = {
+            "updates": {"update_channel": "dev", "auto_update": True},
+            "misc": {"config dialog style": "CollapsibleSections", "mobile mode": "auto"},
+        }
+        snapshot = copy.deepcopy(stored)
+        mw.addonManager.getConfig.return_value = stored
+        helper = Mock()
+        order = []
+
+        def write_config(_module, conf):
+            order.append(("write", copy.deepcopy(conf)))
+
+        def gui_config_helper(**_kwargs):
+            order.append(("helper",))
+
+        mw.addonManager.writeConfig.side_effect = write_config
+        helper.side_effect = gui_config_helper
+
+        aqt = sys.modules.get("aqt") or types.ModuleType("aqt")
+        previous_mw = getattr(aqt, "mw", None)
+        had_mw = hasattr(aqt, "mw")
+        aqt.mw = mw
+        sys.modules["aqt"] = aqt
+        gui_pkg = types.ModuleType("src.gui_config_dialog")
+        gui_pkg.gui_config_helper = helper
+        try:
+            with patch.dict(sys.modules, {"src.gui_config_dialog": gui_pkg}):
+                sys.modules.pop("src.config", None)
+                config_mod = importlib.import_module("src.config")
+                config_mod.on_advanced_settings()
+        finally:
+            if had_mw:
+                aqt.mw = previous_mw
+            elif hasattr(aqt, "mw"):
+                delattr(aqt, "mw")
+
+        self.assertEqual(stored, snapshot)
+        self.assertEqual([step[0] for step in order], ["write", "helper"])
+        written = order[0][1]
+        self.assertEqual(written["updates"]["update_channel"], "nightly")
+        self.assertIs(written["updates"]["auto_update"], True)
+        self.assertEqual(written["misc"], snapshot["misc"])
+        helper.assert_called_once()
+
 
 class ConfigRegistrationTests(unittest.TestCase):
     def test_config_py_registers_set_config_action_unconditionally(self):

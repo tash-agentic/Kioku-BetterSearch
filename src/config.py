@@ -1,3 +1,5 @@
+import copy
+
 from aqt import mw
 
 
@@ -90,6 +92,13 @@ allowed_values_dict = {
 
 
 def on_advanced_settings():
+    conf = mw.addonManager.getConfig(__name__)
+    if isinstance(conf, dict) and isinstance(conf.get("updates"), dict):
+        channel = conf["updates"].get("update_channel")
+        if isinstance(channel, str) and channel.strip().lower() == "dev":
+            conf = copy.deepcopy(conf)
+            conf["updates"]["update_channel"] = "nightly"
+            mw.addonManager.writeConfig(__name__, conf)
     gui_config_helper(
         text_above="",
         text_below="",

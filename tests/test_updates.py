@@ -6,7 +6,7 @@ import sys
 from tempfile import TemporaryDirectory
 import types
 import unittest
-from unittest.mock import Mock, call, patch
+from unittest.mock import ANY, Mock, call, patch
 from zipfile import ZipFile
 
 from src import updater as u
@@ -216,7 +216,7 @@ class Updates(unittest.TestCase):
         mw.addonManager.getConfig.return_value = {"updates": {"update_channel": "stable"}}
 
         def run_with_result(message):
-            def runner(worker, on_done):
+            def runner(worker, on_done, uses_collection=False):
                 future = Mock()
                 future.result.return_value = message
                 on_done(future)
@@ -239,6 +239,88 @@ class Updates(unittest.TestCase):
             mw.form.menuTools.addAction.call_args.args[1]()
             show_info.assert_called_once_with("Kioku BetterSearch is up to date.")
 
+    def test_start_schedules_without_collection_and_falls_back_for_legacy_taskman(self):
+        show_info = Mock()
+        aqt = sys.modules.get("aqt") or types.ModuleType("aqt")
+        utils = types.ModuleType("aqt.utils")
+        utils.showInfo = show_info
+
+        modern = Mock()
+        modern.addonManager.getConfig.return_value = {"updates": {"update_channel": "stable"}}
+        with patch.dict(sys.modules, {"aqt": aqt, "aqt.utils": utils}):
+            u.start(modern)
+        modern.taskman.run_in_background.assert_called_once_with(
+            ANY, ANY, uses_collection=False
+        )
+
+        class LegacyTaskman:
+            def __init__(self):
+                self.attempts = []
+                self.calls = []
+
+            def run_in_background(self, *args, **kwargs):
+                self.attempts.append((args, kwargs))
+                if kwargs:
+                    raise TypeError(
+                        "run_in_background() got an unexpected keyword argument 'uses_collection'"
+                    )
+                self.calls.append(args)
+
+        legacy = Mock()
+        legacy.addonManager.getConfig.return_value = {"updates": {"update_channel": "stable"}}
+        legacy.taskman = LegacyTaskman()
+        with patch.dict(sys.modules, {"aqt": aqt, "aqt.utils": utils}):
+            u.start(legacy)
+        self.assertEqual(len(legacy.taskman.attempts), 2)
+        first_args, first_kwargs = legacy.taskman.attempts[0]
+        self.assertEqual(len(first_args), 2)
+        self.assertEqual(first_kwargs, {"uses_collection": False})
+        second_args, second_kwargs = legacy.taskman.attempts[1]
+        self.assertEqual(second_kwargs, {})
+        self.assertEqual(len(legacy.taskman.calls), 1)
+        task, on_done = legacy.taskman.calls[0]
+        self.assertEqual((task, on_done), second_args)
+        self.assertTrue(callable(task))
+        self.assertTrue(callable(on_done))
+
+    def test_check_logs_unexpected_exceptions(self):
+        retry = "Could not check or install the update. Please retry later."
+        with patch.object(u, "ROOT", self.root), patch.object(
+            u, "candidate", side_effect=RuntimeError("boom")
+        ), patch.object(u.LOG, "exception") as logged:
+            self.assertIsNone(u.check("stable"))
+            logged.assert_called_with("Update check failed")
+            self.assertEqual(u.check("stable", True), retry)
+            self.assertEqual(logged.call_count, 2)
+            logged.assert_called_with("Update check failed")
+
+    def test_background_result_exception_logs_and_reports_manual_failures(self):
+        retry = "Could not check or install the update. Please retry later."
+        show_info = Mock()
+        aqt = sys.modules.get("aqt") or types.ModuleType("aqt")
+        utils = types.ModuleType("aqt.utils")
+        utils.showInfo = show_info
+        mw = Mock()
+        mw.addonManager.getConfig.return_value = {"updates": {"update_channel": "stable"}}
+
+        def runner(worker, on_done, uses_collection=False):
+            future = Mock()
+            future.result.side_effect = RuntimeError("task failed")
+            on_done(future)
+
+        mw.taskman.run_in_background.side_effect = runner
+        with patch.dict(sys.modules, {"aqt": aqt, "aqt.utils": utils}), patch.object(
+            u.LOG, "exception"
+        ) as logged:
+            u.start(mw)
+            logged.assert_called_with("Update check task failed")
+            show_info.assert_not_called()
+
+            logged.reset_mock()
+            mw.form.menuTools.addAction.call_args.args[1]()
+            logged.assert_called_with("Update check task failed")
+            show_info.assert_called_once_with(retry)
+
     def test_next_nightly_tag(self):
         self.assertEqual(next_nightly_tag("1.0.0", 42), "v1.0.1-nightly.42")
         self.assertEqual(next_nightly_tag("v1.2.3", 1), "v1.2.4-nightly.1")
@@ -249,6 +331,26 @@ class Updates(unittest.TestCase):
         for run_number in (0, -1, True, False, 1.5, "1"):
             with self.subTest(run_number=run_number), self.assertRaises(ValueError):
                 next_nightly_tag("1.0.0", run_number)
+
+    def test_stable_to_nightly_release_transition(self):
+        self.assertEqual(
+            next_nightly_tag(
+                "1.0.0",
+                50,
+                stable_tags=["v1.0.0", "v1.0.1", "v1.0.2-nightly.9", "not-a-tag"],
+            ),
+            "v1.0.2-nightly.50",
+        )
+        rows = [
+            _release("v1.0.0"),
+            _release("v1.0.1"),
+            _release("v1.0.2-nightly.9"),
+            _release("not-a-tag"),
+            _release("v1.0.2-nightly.50"),
+        ]
+        with patch.object(u, "fetch", return_value=json.dumps(rows)) as fetch:
+            self.assertEqual(u.candidate("nightly", "v1.0.1"), "v1.0.2-nightly.50")
+            fetch.assert_called_with(u.API + "?per_page=100")
 
     def test_packages(self):
         for tag in ("v1.0.0-nightly.1", "v1.0.0"):

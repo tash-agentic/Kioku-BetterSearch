@@ -6,9 +6,11 @@ Search decks, tags, fields and card types in Kioku and Desktop Anki. Type `tag:`
 
 In **Tools → Add-ons → Install from file**, choose the Kioku BetterSearch `.ankiaddon` and restart Kioku or Anki. Keep **mobile mode** on **auto** for iPhone detection.
 
-Get the first **kioku-better-search.ankiaddon** from [GitHub Releases](https://github.com/tash-agentic/Kioku-BetterSearch/releases/latest). The independent package uses public GitHub downloads without credentials. Under **AddonSettings → updates**, **auto_update** defaults to true and **update_channel** defaults to **stable**. Choose **dev** for early builds and newer stable releases. Switching back never downgrades an installed preview.
+Get the first **kioku-better-search.ankiaddon** from [GitHub Releases](https://github.com/tash-agentic/Kioku-BetterSearch/releases/latest). The independent package uses public GitHub downloads without credentials.
 
-Startup checks run in the background at most once a day per channel. **Tools → Check for Updates (Kioku BetterSearch)** checks immediately even with automatic checks off. Restart after installation. Updates replace add-on code and preserve meta.json and user_files. Checksums detect damaged downloads. You trust the maintainers of this repository to publish executable code.
+Open **Add-ons**, select **Kioku BetterSearch**, and click **Config**. The **General** tab contains the update settings. **Update Channel** defaults to **Stable**, which is recommended for regular users. Choose **Nightly** to install automatic builds published from new pull requests; those builds may include experimental changes. Switching back to Stable never downgrades an already installed Nightly build.
+
+**Check for updates automatically on startup** is on by default. When it is enabled, Kioku BetterSearch checks for updates on every Anki launch. **Tools → Check for Updates (Kioku BetterSearch)** checks immediately even if automatic checks are off. Restart after installation. Updates replace add-on code and preserve meta.json and user_files. Checksums detect damaged downloads. You trust the maintainers of this repository to publish executable code.
 
 ## Switching from a build named BetterSearch
 
