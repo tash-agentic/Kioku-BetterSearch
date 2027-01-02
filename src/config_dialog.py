@@ -57,7 +57,7 @@ def read_installed_version(root=None) -> str:
         text = _clean_version((base / "version.txt").read_text(encoding="utf-8"))
         if text:
             return text
-    except OSError:
+    except (OSError, ValueError):
         pass
     try:
         manifest = json.loads((base / "manifest.json").read_text(encoding="utf-8"))

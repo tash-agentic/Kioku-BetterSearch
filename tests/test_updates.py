@@ -462,6 +462,17 @@ class Updates(unittest.TestCase):
         worker.return_value.start.assert_called_once_with()
         done.assert_called_once_with()
 
+        # Automatic startup check skipped when auto_update is False still calls on_complete.
+        done.reset_mock()
+        mw_auto_off = Mock(taskman=None)
+        mw_auto_off.addonManager.getConfig.return_value = {
+            "updates": {"update_channel": "stable", "auto_update": False}
+        }
+        with patch.object(u.threading, "Thread") as worker:
+            u.launch_check(mw_auto_off, channel=None, manual=False, on_complete=done)
+        worker.assert_not_called()
+        done.assert_called_once_with()
+
     def test_next_nightly_tag(self):
         self.assertEqual(next_nightly_tag("1.0.0", 42), "v1.0.1-nightly.42")
         self.assertEqual(next_nightly_tag("v1.2.3", 1), "v1.2.4-nightly.1")

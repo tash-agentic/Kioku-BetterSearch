@@ -429,6 +429,12 @@ class ConfigDialogUiTests(unittest.TestCase):
         self.assertEqual(dialog.update_channel_label.text(), "Update Channel")
         self.assertEqual(dialog.check_updates_button.text(), "Check for Updates Now")
         self.assertFalse(dialog.check_updates_button.isEnabled())
+        auto_default = (
+            dialog.check_updates_button.autoDefault()
+            if hasattr(dialog.check_updates_button, "autoDefault")
+            else dialog.check_updates_button._auto_default
+        )
+        self.assertFalse(auto_default)
 
     def test_read_installed_version_from_version_txt_and_manifest_fallback(self):
         with TemporaryDirectory() as tmp:
@@ -445,6 +451,9 @@ class ConfigDialogUiTests(unittest.TestCase):
 
             (root / "version.txt").write_text("v1.1.0-nightly.9\n", encoding="utf-8")
             self.assertEqual(dialog_mod.read_installed_version(root), "1.1.0-nightly.9")
+
+            (root / "version.txt").write_bytes(b"\xff\xfe")
+            self.assertEqual(dialog_mod.read_installed_version(root), "1.2.3")
 
             (root / "version.txt").write_text("   \n", encoding="utf-8")
             self.assertEqual(dialog_mod.read_installed_version(root), "1.2.3")
@@ -493,7 +502,7 @@ class ConfigDialogUiTests(unittest.TestCase):
             on_check_updates=failing_check,
         )
         with self.assertRaises(ValueError):
-            dialog.check_updates_button.clicked.emit()
+            dialog._check_for_updates()
         self.assertTrue(dialog.check_updates_button.isEnabled())
         self.assertEqual(dialog.check_updates_button.text(), "Check for Updates Now")
 
@@ -502,12 +511,10 @@ class ConfigDialogUiTests(unittest.TestCase):
             config={"updates": {"update_channel": "stable", "auto_update": True}},
             on_check_updates=lambda _channel, done: callbacks.append(done),
         )
-        dialog2.check_updates_button.clicked.emit()
-        with patch.object(
-            dialog2.check_updates_button,
-            "setText",
-            side_effect=RuntimeError("wrapped C/C++ object deleted"),
-        ):
+        dialog2._check_for_updates()
+        deleted_button = Mock()
+        deleted_button.setText.side_effect = RuntimeError("wrapped C/C++ object deleted")
+        with patch.object(dialog2, "check_updates_button", deleted_button):
             callbacks[0]()
 
     def test_dialog_loads_nightly_settings(self):
